@@ -14,7 +14,9 @@
   "files": [
     "dist",
     "fixtures",
-    "examples"
+    "examples",
+    "eval/*.md",
+    "eval/*.example.json"
   ],
   "scripts": {
     "build": "tsc",

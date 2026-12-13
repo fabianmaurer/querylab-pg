@@ -13,7 +13,7 @@ const [tar] = JSON.parse(npm(["pack", "--json", "--pack-destination", root]));
 for (const item of tar.files) {
   assert.match(
     item.path,
-    /^(dist\/|examples\/|fixtures\/|README.md$|package.json$)/,
+    /^(dist\/|examples\/|eval\/|fixtures\/|README.md$|package.json$)/,
   );
   assert.doesNotMatch(
     item.path,
