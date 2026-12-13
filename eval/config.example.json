@@ -1,0 +1,20 @@
+{
+  "model": "fill before freeze",
+  "snapshot": null,
+  "effort": "record actual setting",
+  "client": "record exact version",
+  "systemPrompt": "replace with actual shared prompt",
+  "scorerCommit": "use the 40-character git commit",
+  "tokenLimit": null,
+  "deviations": [],
+  "seed": 42,
+  "tools": [
+    "shell",
+    "psql",
+    "pgbench",
+    "python",
+    "node",
+    "editor",
+    "neutral"
+  ]
+}

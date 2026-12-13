@@ -1,0 +1,14 @@
+{
+  "maxIndexes": 2,
+  "maxAddedBytes": 268435456,
+  "minWriteRatio": 0.9,
+  "protectedQueries": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5"
+  ],
+  "maxReadRatio": 1.2,
+  "absoluteSlackMs": 2
+}

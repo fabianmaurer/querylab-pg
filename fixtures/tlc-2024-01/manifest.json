@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "source": "NYC Taxi & Limousine Commission, January 2024 yellow taxi trip data",
+  "url": "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet",
+  "bytes": 49961641,
+  "sha256": "c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510",
+  "csvSha256": "c5193be3ee33c9e00ed3ed7648525eb507ed5c9a55d4ededaf5a93a238a2faaa",
+  "duckdb": "1.4.3",
+  "raw": 2964624,
+  "retained": 2964606,
+  "zones": 260,
+  "sumId": "4394486809980",
+  "sumAmount": "79455941.50",
+  "pickup": {
+    "7": 1811,
+    "132": 145240,
+    "161": 143469,
+    "200": 98,
+    "245": 2
+  }
+}

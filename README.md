@@ -1,0 +1,91 @@
+# QueryLab
+
+Measure a PostgreSQL change on disposable local copies before deciding whether to ship it. The CLI, JS API and local stdio MCP server use the same engine. No AI account is needed. Exports are for review only.
+
+## Quick start
+
+Use Node 24, npm and a local Docker Engine with Linux containers. Node 22.18 also runs the development build. Allow two CPUs, 3 GiB DB memory and at least 8 GiB free on the host and Docker volume. The first download needs network access. The fixture and image caches support offline trials afterward.
+
+~~~sh
+npm ci
+npm run build
+docker pull postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+node dist/cli.js doctor
+node dist/cli.js demo --fixture tiny
+npm test
+npm run test:integration
+npm run test:pack
+~~~
+
+Demo creates and removes a tiny PostgreSQL 17 lab. It prints two R1 digests, counts, mean client milliseconds, the decision and a Markdown path. Tiny smoke results cannot confirm a benefit. All tests are broad end-to-end flows. The packed consumer test uses an empty directory with spaces and runs the CLI and official MCP client from the installed tarball. For an installed package substitute `querylab` for `node dist/cli.js`. Work in a trusted, private project directory. Keep the same working directory across CLI and MCP.
+
+## Prepare the full fixture
+
+Data comes from [NYC Taxi & Limousine Commission trip records](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page), January 2024 yellow taxis. See the [data dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) and [pinned manifest](fixtures/tlc-2024-01/manifest.json). Fetch locally. Check source terms before redistributing. No actual trip data is shipped. Queries, traffic shares and writes are designed scenarios.
+
+Use Python 3.11–3.13 for preparation only.
+
+~~~sh
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install duckdb==1.4.3
+node dist/cli.js fixture prepare tlc-2024-01
+node dist/cli.js lab create --fixture tlc-2024-01 --name taxi
+node dist/cli.js lab inspect --lab taxi
+node dist/cli.js workload inspect --lab taxi --query R1
+node dist/cli.js experiment create --lab taxi --workload mixed --seed 42 --limits examples/limits.json
+~~~
+
+On Unix use `.venv/bin/python`. QUERYLAB_PYTHON can select another isolated interpreter. Append `--file PATH` to fixture prepare to use a matching local Parquet file. The script checks bytes, hash and raw count, assigns physical row numbers before filtering and preserves wall-clock timestamps and decimal amounts. COPY streams a checked CSV from .querylab/tlc. Setup verifies 2,964,606 retained rows, 260 pickup zones, ID and amount totals, five zone counts and all case digests. Source changes require a new versioned manifest. For an already indexed task add `--indexed` to lab create with a different name. Its baseline includes (pu, pickup DESC, id DESC).
+
+## Compare changes
+
+Replace EXP with the experiment ID. The CLI waits for a submission to finish. JSON is the default even without --json. Run the unchanged control first, then scout alternatives. Confirm the best eligible one with fresh pairs.
+
+~~~sh
+node dist/cli.js candidate run --experiment EXP --mode confirm --file examples/empty.json
+node dist/cli.js candidate run --experiment EXP --mode scout --file examples/candidate.json
+node dist/cli.js candidate run --experiment EXP --mode scout --file examples/cover.json
+node dist/cli.js candidate run --experiment EXP --mode confirm --file examples/candidate.json
+node dist/cli.js compare --experiment EXP --json
+node dist/cli.js workload inspect --lab taxi --experiment EXP --candidate ID --case R1_132M
+node dist/cli.js export --experiment EXP --candidate ID
+node dist/cli.js lab stop --name taxi
+~~~
+
+Other examples cover arrivals, both zone indexes, R3 settlement, a payment and pickup index, and a deliberately wrong inclusive boundary. Structured indexes accept up to four keys and three included columns. The grammar parser accepts only a conservative subset of equivalent-shaped SELECTs. Projection, grouping, ordering, limits and relation must match. Typed comparisons may be reordered and the R3 date casts moved. No arbitrary SQL tool exists. Hashes frame raw text fields, OIDs and exact ordered rows including duplicates and NULL. A match establishes agreement only for tested inputs.
+
+Trusted local inputs use the same [trip schema](fixtures/schema.sql) and workload. Place a UTF-8 header CSV with columns id,pickup,dropoff,pu,dest,pay,total in .querylab/local/trips.csv and its lowercase hexadecimal SHA-256 alone in .querylab/local/checksum. Use at least 2,000 rows, positive unique IDs below 10,000,000, no NULLs, January wall-clock timestamps and exact cents. Use `--fixture local` with smoke mode. Map project-owned columns to this contract before import. Arbitrary SQL dumps and custom tables are outside this build.
+
+## Read the evidence
+
+Each runs/EXP contains manifest, workload, expanded schedule, comparison and report files. Each candidate keeps its own immutable input, schedule, edges, checks, per-arm plans, metrics and NDJSON samples. Block zero and batches 0–4 are warm-up. The report ranks eligible confirmed candidates by read speedup, bytes and change count. Compare recomputes summaries from per-arm metrics. A noisy or missing full A/A control holds the decision at keep. Rerun on a quiet host in a fresh experiment. Do not select only flattering samples.
+
+* Smoke uses one pair with 20 timed reads and 5 measured batches. TLC scout uses one pair with 60 and 20. Confirm uses six pairs with 200 and 100 each. Extended doubles the pair count. All use 20 warm reads, monotonic client timing through complete receipt, one connection, unnamed statements and fixed UTC/ISO sessions. Plans run separately with ANALYZE. No cache flush.
+* A 32-bit LCG (1664525, 1013904223) seeds Fisher–Yates blocks of 7/4/4/3/2 calls. Nonnegative cases cycle within query. Missing cases are checked separately. AB and BA alternate from a seeded start. Each arm starts from the same vacuumed template. The same arm measures writes only after reads. Each committed batch copies 100 rows and updates 100 disjoint rows. This single-client probe cannot predict concurrent production behavior.
+* Nearest-rank p95 is exploratory below 100 samples. Read speedup divides baseline weighted per-query mean by candidate mean. Write ratio divides candidate rows/s by baseline rows/s. Geometric means and 10,000 seeded resamples of whole pairs give descriptive 95% intervals. Six pairs offer limited precision. Default confirmation requires speedup lower bound above 1.05, write lower bound at least 0.90, at most two new indexes totaling 256 MiB, and no protected mean exceeding both 1.2 times baseline and baseline plus 2 ms. A/A is flagged for constraint violations, a clear drift beyond 5% or an interval high/low ratio above 1.10.
+* Proposal folders contain only forward and rollback SQL for the specified new indexes and any original and replacement reads. Check existing names, lock impact, capacity, deployment and recovery separately. Never apply trial SQL automatically.
+
+## JS and local MCP
+
+~~~js
+import {createLab, call, stopLab} from 'querylab-pg'
+await createLab('sandbox', 'tiny')
+try {
+  console.log(await call('inspect_lab', {labId:'sandbox'}))
+} finally {
+  await stopLab('sandbox')
+}
+~~~
+
+Adapt [the client config](examples/mcp.json) to absolute paths. Start the server against an existing lab. Only that lab is available. The tool names are inspect_lab, inspect_workload, create_experiment, submit_candidate, get_job, cancel_job, compare_candidates and export_proposal. Use read_page to concatenate jsonFragment values until no pageId remains. CLI accepts the same names with --file INPUT.json. MCP submits asynchronously. Poll with get_job or `node dist/cli.js job get --job JOB`. Cancel with `node dist/cli.js job cancel --job JOB`. Acknowledgement precedes terminal cleanup. Successful smoke and scout submissions deduplicate within an experiment. Confirmation always creates a fresh trial.
+
+## Operations and troubleshooting
+
+Only local Unix sockets or Docker Desktop named pipes are supported. Each container publishes an ephemeral loopback port and uses generated credentials, no host mounts, no Docker socket and no inherited application database target. Controller, read and fixed write roles are separate. Treat anyone with Docker access as an administrator. Keep .querylab private. Never expose the server as a network service or share the private state directory. Review artifacts for workload details before sharing.
+
+* If doctor fails, start Docker with Linux containers and check the active local context, image digest and free space. On Windows run npm.cmd when PowerShell blocks npm.ps1.
+* Operator environment variables are QUERYLAB_CANDIDATES, INDEXES, KEYS, INCLUDE, READ, LOCK, BUILD, WALL and BYTES, each prefixed with QUERYLAB_ once. Defaults in order are 8, 2, 4, 3, 10000, 2000, 180000, 1800000 and 1048576. Times are milliseconds. Use the same values for all processes. A lab permits one mutation at a time.
+* LAB_BUSY means a mutation holds the lock. After a crash, polling marks orphaned jobs interrupted. Next submission drops the abandoned working clone before fresh trials. Expiry is 24 hours. Use `lab recreate --experiment EXP` after stop or expiry to check source hashes and start a fresh experiment. No previous timings are reused. `cleanup` previews owned IDs. `cleanup --select NAME` removes one verified container and its disposable data. CLEANUP_PENDING means ownership or cleanup needs attention. No global pruning.
+* Failures and cancellations have no speedup. Inspect a job and its checks before retrying. SOURCE_MISMATCH requires restoring the matching files or explicitly versioning new inputs. UNSUPPORTED_SQL means the parser could not prove the query belonged to the supported subset.
+
+The [operator guide](eval/README.md) separates engine performance from agent outcomes. The [progress log](PROGRESS.md) lists local verification and limitations.

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "querylab": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/query-lab/dist/cli.js",
+        "mcp",
+        "--lab",
+        "taxi"
+      ],
+      "cwd": "/absolute/path/to/query-lab"
+    }
+  }
+}

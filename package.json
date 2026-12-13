@@ -22,7 +22,9 @@
     "format": "prettier --write src tests",
     "lint": "tsc --noEmit && prettier --check src tests",
     "test": "npm run build && vitest run tests/offline",
-    "test:integration": "npm run build && vitest run tests/docker"
+    "test:integration": "npm run build && vitest run tests/docker",
+    "test:pack": "npm run build && node scripts/pack.mjs",
+    "test:tlc": "npm run build && vitest run tests/tlc"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
