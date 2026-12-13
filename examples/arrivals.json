@@ -1,0 +1,22 @@
+{
+  "indexes": [
+    {
+      "table": "bench.trips",
+      "keys": [
+        {
+          "column": "dest",
+          "direction": "ASC"
+        },
+        {
+          "column": "dropoff",
+          "direction": "DESC"
+        },
+        {
+          "column": "id",
+          "direction": "DESC"
+        }
+      ]
+    }
+  ],
+  "rewrites": {}
+}

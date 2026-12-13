@@ -1,0 +1,5 @@
+# QueryLab handoff
+- 0–1 · npm ci, npm test, node dist/cli.js doctor and demo passed on Windows Node 22.18, Docker Desktop Linux 27.3.1. Official 17-alpine pinned after Debian pull EOF. First two-clone R1 check 50 identical rows, 4.77 / 2.69 ms, zero containers remaining. Fixed empty port mapping. User requests broad e2e only. Local only, no publication.
+- Next: verify pinned TLC source and repeat setup. See SPEC.md for protocol.
+- 2 · Downloaded and checked January 2024 via DuckDB 1.4.3. Two independent 2,964,606-row imports matched all totals, 21 case digest hash 7b4f5555299183938a903cb5fe515cb2be390d09a9d56d12b46a05d7a33e707a. Cache ignored.
+- 3–5 · Full serial calibration and R1 trials in runs/8aef5d9c701cf2227e3ad840b075c269. Development run started before separate edge checks landed. Tiny integration overlapped A/A pair 3. npm run test:integration passed demo + official client on Windows in 54s. Incorrect upper bound rejected on edge R3_4W. Next implement evaluation harness and package smoke.

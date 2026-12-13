@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.querylab/
+runs/
+*.tgz
+*.csv
+*.parquet
+.venv/
+campaign*/
+*.part

@@ -1,0 +1,23 @@
+{
+  "indexes": [
+    {
+      "table": "bench.trips",
+      "keys": [
+        {
+          "column": "pu",
+          "direction": "ASC"
+        },
+        {
+          "column": "pickup",
+          "direction": "DESC"
+        },
+        {
+          "column": "id",
+          "direction": "DESC"
+        }
+      ],
+      "include": []
+    }
+  ],
+  "rewrites": {}
+}

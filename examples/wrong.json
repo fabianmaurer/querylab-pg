@@ -1,0 +1,6 @@
+{
+  "indexes": [],
+  "rewrites": {
+    "R3": "-- R3 · Daily settlement by payment category. Calendar-day boundaries.\nSELECT pickup::date AS day, count(*) AS trips, sum(total) AS revenue\nFROM bench.trips WHERE pay = $1::integer\nAND pickup >= $2::date::timestamp AND pickup <= $3::date::timestamp\nGROUP BY pickup::date ORDER BY day;"
+  }
+}
