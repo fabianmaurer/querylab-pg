@@ -74,6 +74,10 @@ async function prepare(dir: string, v: any) {
     check(secret && secret.length >= 16, "INVALID_SPEC supply QUERYLAB_SECRET");
     for (const k of ["plain", "indexed"]) {
       const l = ready(k === "plain" ? v.lab : v["indexed-lab"]);
+      check(
+        (l.profile ?? "reference") === "reference",
+        "INVALID_SPEC evaluation requires reference profile",
+      );
       check(l.indexed === (k === "indexed") && l.fixture === "tlc-2024-01");
       labs[k] = {
         lab: l.lab,
@@ -295,7 +299,8 @@ async function blind(
     measurement = await locked(lab, async () => {
       const l = ready(lab);
       check(
-        l.meta.source === p.labs.plain.source &&
+        (l.profile ?? "reference") === "reference" &&
+          l.meta.source === p.labs.plain.source &&
           l.indexed === t.indexed &&
           hash(cap) === hash(p.cap),
         "SOURCE_MISMATCH",

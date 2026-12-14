@@ -7,6 +7,16 @@ import { setTimeout as wait } from "node:timers/promises";
 import { cap, check, id, labInfo, labPath, save, hash } from "./core.js";
 export const image =
   "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67";
+const profiles = {
+  reference: { cpu: 2, memory: 3072, shares: 1024 },
+  background: { cpu: 1, memory: 768, shares: 128 },
+};
+type Profile = keyof typeof profiles;
+export function resources(profile: Profile = "reference") {
+  check(Object.hasOwn(profiles, profile), "INVALID_SPEC resource profile");
+  const { cpu, memory, shares } = profiles[profile];
+  return { profile, cpu, memory: memory * 2 ** 20, shares };
+}
 function docker(...args: string[]) {
   try {
     return execFileSync("docker", args, {
@@ -37,8 +47,11 @@ function local() {
     "Local Docker required",
   );
 }
-export function doctor() {
+export function doctor(profile?: Profile) {
   local();
+  const limits = resources(
+    profile ?? (process.env.QUERYLAB_PROFILE as Profile | undefined),
+  );
   const [os, mem, cpu] = docker(
       "info",
       "--format",
@@ -47,12 +60,24 @@ export function doctor() {
     fs = statfsSync(".");
   check(
     os === "linux" &&
-      +mem >= 3 * 2 ** 30 &&
-      +cpu >= 2 &&
+      +mem >= limits.memory &&
+      +cpu >= limits.cpu &&
       fs.bavail * fs.bsize >= 8 * 2 ** 30,
-    "Requires Linux containers, 2 CPUs, 3 GiB memory, 8 GiB disk",
+    "Requires Linux containers, " +
+      limits.cpu +
+      " CPUs, " +
+      limits.memory / 2 ** 20 +
+      " MiB memory, 8 GiB disk",
   );
-  return { os, mem, cpu, node: process.version, image, imageReady: ready() };
+  return {
+    os,
+    mem,
+    cpu,
+    limits,
+    node: process.version,
+    image,
+    imageReady: ready(),
+  };
 }
 function ready() {
   try {
@@ -62,6 +87,7 @@ function ready() {
   }
 }
 export type Lab = {
+  profile?: Profile;
   lab: string;
   token: string;
   secret?: string;
@@ -85,6 +111,18 @@ export function verify(l: Lab) {
       ) ===
         l.container + " " + l.token,
     "CLEANUP_PENDING",
+  );
+}
+export function verifyLimits(l: Lab) {
+  const { cpu, memory, shares } = resources(l.profile);
+  const actual = JSON.parse(
+    docker("inspect", "--format", "{{json .HostConfig}}", l.container),
+  );
+  check(
+    actual.NanoCpus === cpu * 1e9 &&
+      actual.Memory === memory &&
+      (actual.CpuShares || 1024) === shares,
+    "SOURCE_MISMATCH resource limits",
   );
 }
 export function stop(l: Lab) {
@@ -132,7 +170,12 @@ export async function using<T>(
     await c.end();
   }
 }
-export async function create(lab: string, kind = "tiny", indexed = false) {
+export async function create(
+  lab: string,
+  kind = "tiny",
+  indexed = false,
+  profile?: Profile,
+) {
   const file = labPath(lab);
   let prev;
   try {
@@ -141,7 +184,8 @@ export async function create(lab: string, kind = "tiny", indexed = false) {
     if (String(e) !== "Error: LAB_MISSING") throw e;
   }
   check(!prev || prev.status === "stopped", "LAB_BUSY");
-  check(doctor().imageReady, "Run docker pull " + image);
+  const { limits, imageReady } = doctor(profile);
+  check(imageReady, "Run docker pull " + image);
   mkdirSync(".querylab/labs", { recursive: true, mode: 0o700 });
   if (process.platform === "win32") {
     const sid = execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], {
@@ -163,6 +207,7 @@ export async function create(lab: string, kind = "tiny", indexed = false) {
   const secret = id(),
     token = id(),
     l: Lab = {
+      profile: limits.profile,
       lab,
       token,
       secret,
@@ -182,9 +227,11 @@ export async function create(lab: string, kind = "tiny", indexed = false) {
       "--label",
       "querylab=" + token,
       "--cpus",
-      "2",
+      String(limits.cpu),
+      "--cpu-shares",
+      String(limits.shares),
       "--memory",
-      "3g",
+      String(limits.memory),
       "-p",
       "127.0.0.1::5432",
       "-e",
@@ -206,6 +253,7 @@ export async function create(lab: string, kind = "tiny", indexed = false) {
       "synchronous_commit=on",
     );
     save(file, l);
+    verifyLimits(l);
     const free = docker(
       "exec",
       l.container,

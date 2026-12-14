@@ -37,6 +37,18 @@ node dist/cli.js experiment create --lab taxi --workload mixed --seed 42 --limit
 
 On Unix use `.venv/bin/python`. QUERYLAB_PYTHON can select another isolated interpreter. Append `--file PATH` to fixture prepare to use a matching local Parquet file. The script checks bytes, hash and raw count, assigns physical row numbers before filtering and preserves wall-clock timestamps and decimal amounts. COPY streams a checked CSV from .querylab/tlc. Setup verifies 2,964,606 retained rows, 260 pickup zones, ID and amount totals, five zone counts and all case digests. Source changes require a new versioned manifest. For an already indexed task add `--indexed` to lab create with a different name. Its baseline includes (pu, pickup DESC, id DESC).
 
+## Run a smaller development campaign
+
+The [December follow-up](eval/FOLLOW-UP.md) records the first confirmed result on this profile and the limitations of its write-throughput measurement.
+
+After preparing the TLC cache, start Docker and run `npm run explore` from the repository. This single-process campaign creates a temporary lab, uses one working clone at a time, and removes its own container on completion or cancellation. It leaves the Docker service under operator control. The Node process runs at below-normal priority. The campaign checks for 2 GiB available host memory before import and requests cancellation if memory drops below 1 GiB during trials. Docker Desktop, WSL and host caches can consume additional memory outside the database limit. Avoid competing workloads when drawing conclusions.
+
+The background profile caps the PostgreSQL container at one CPU and 768 MiB with reduced CPU shares. For manual labs set `QUERYLAB_PROFILE=background` before lab creation. The default reference profile remains two CPUs and 3 GiB. Resource limits are checked against Docker and frozen by lab. Recreate preserves the profile. Reference evaluations require reference labs. Replay older manifests with compare, then start a fresh experiment to collect new trials.
+
+The campaign freezes six alternatives in exploration.json, checks A/A noise and scouts each candidate. It tries pickup zone alone, pickup zone plus descending pickup time, both zone indexes, two R3 date rewrites without indexes, and a zone index plus the range rewrite. The R1 SQL always retains the ID tie-break. It confirms the fastest eligible scout above 1.05× on six fresh pairs. A noisy control stops the run. The same read, write, storage and correctness constraints apply.
+
+The final diagnostic uses eight separate write-only clones to compare the original update with a total-only update, with and without both zone indexes. It reverses treatment order on the second pass. This short sensitivity check omits read warm-up, is stored in sensitivity.json and never influences the recommendation.
+
 ## Compare changes
 
 Replace EXP with the experiment ID. The CLI waits for a submission to finish. JSON is the default even without --json. Run the unchanged control first, then scout alternatives. Confirm the best eligible one with fresh pairs.
@@ -64,6 +76,12 @@ Each runs/EXP contains manifest, workload, expanded schedule, comparison and rep
 * A 32-bit LCG (1664525, 1013904223) seeds Fisher–Yates blocks of 7/4/4/3/2 calls. Nonnegative cases cycle within query. Missing cases are checked separately. AB and BA alternate from a seeded start. Each arm starts from the same vacuumed template. The same arm measures writes only after reads. Each committed batch copies 100 rows and updates 100 disjoint rows. This single-client probe cannot predict concurrent production behavior.
 * Nearest-rank p95 is exploratory below 100 samples. Read speedup divides baseline weighted per-query mean by candidate mean. Write ratio divides candidate rows/s by baseline rows/s. Geometric means and 10,000 seeded resamples of whole pairs give descriptive 95% intervals. Six pairs offer limited precision. Default confirmation requires speedup lower bound above 1.05, write lower bound at least 0.90, at most two new indexes totaling 256 MiB, and no protected mean exceeding both 1.2 times baseline and baseline plus 2 ms. A/A is flagged for constraint violations, a clear drift beyond 5% or an interval high/low ratio above 1.10.
 * Proposal folders contain only forward and rollback SQL for the specified new indexes and any original and replacement reads. Check existing names, lock impact, capacity, deployment and recovery separately. Never apply trial SQL automatically.
+
+### Diagnose write variability
+
+`compare` verifies raw timings, emits writes.json and reports per-statement means, throughput by pair order and the range across pairs. New trials split BEGIN and COMMIT times. For older traces only their combined overhead, including client work, can be recovered. PostgreSQL table counters include five warm-up batches. HOT counts updates that avoided new ordinary index entries. New-page updates move to another heap page. WAL bytes cover the cluster, including any background activity. These counters are diagnostic and sampled outside timing.
+
+Version 2 replay also checks the regenerated read schedule, frozen workload, expected hidden and public results, edge fixture and checksums of raw samples, plans and metrics. The checks detect accidental drift in a trusted working directory. They do not authenticate files against a malicious editor. A separate CLI simulation uses an isolated test-only adapter and logical clock to test positive and negative outcomes. Its results are excluded from all performance reports.
 
 ## JS and local MCP
 

@@ -42,6 +42,14 @@ export function hash(data: unknown) {
     )
     .digest("hex");
 }
+export function armDigest(dir: string) {
+  return hash([
+    read(dir + "/timings.ndjson"),
+    load(dir + "/metrics.json"),
+    load(dir + "/checks.json"),
+    load(dir + "/plans.json"),
+  ]);
+}
 export function check(ok: unknown, msg = "INVALID_SPEC"): asserts ok {
   if (!ok) throw Error(msg);
 }

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import {
   read,
+  armDigest,
   check,
   hash,
   name,
@@ -11,7 +12,8 @@ import {
   type Candidate,
 } from "./core.js";
 import { run } from "./jobs.js";
-import { score, stats, mean } from "./stats.js";
+import { score, stats, mean, schedule } from "./stats.js";
+import { writeDiagnostics, writeProfile } from "./writes.js";
 export function directory(e: string, k: string) {
   return run(e) + "/candidates/" + name.parse(k);
 }
@@ -70,7 +72,10 @@ function verifyMetrics(
         metrics.builds.reduce((s: number, b: any) => s + b.bytes, 0),
     "SOURCE_MISMATCH",
   );
-  return metrics;
+  return {
+    ...metrics,
+    profile: writeProfile(observations.slice(plan.reads.length + 5)),
+  };
 }
 function summary(e: string, k: string) {
   const path = directory(e, k),
@@ -94,10 +99,48 @@ function summary(e: string, k: string) {
   }
   if (stored.speed) {
     const expected = load(path + "/schedule.json").plans;
-    check(expected.length === stored.speed.pairs.length, "SOURCE_MISMATCH");
+    check(
+      expected.length === stored.speed.pairs.length &&
+        job.mode === stored.mode &&
+        k === stored.candidateId,
+      "SOURCE_MISMATCH",
+    );
+    const evidence = m.version >= 2 ? load(path + "/evidence.json") : null;
+    if (m.version >= 2) {
+      const edges = load(path + "/edges.json"),
+        checks = load(path + "/checks.expected.json");
+      check(
+        existsSync(path + "/manifest.json") &&
+          job.state === "complete" &&
+          hash(evidence) === job.evidence &&
+          hash(expected) ===
+            hash(
+              schedule(
+                m.seed,
+                job.mode,
+                m.hidden.length ? m.hidden : undefined,
+              ),
+            ) &&
+          hash(load(run(e) + "/workload.json")) === m.workload &&
+          hash(edges) === evidence.edges &&
+          hash(edges.actual) === hash(edges.expected) &&
+          hash(checks) === evidence.checks,
+        "SOURCE_MISMATCH",
+      );
+    }
     for (const [i] of expected.entries()) {
       const a = load(path + "/trials/" + i + "/A/checks.json"),
         b = load(path + "/trials/" + i + "/B/checks.json");
+      if (evidence) {
+        for (const label of ["A", "B"]) {
+          check(
+            armDigest(path + "/trials/" + i + "/" + label) ===
+              evidence.arms[i][label],
+            "SOURCE_MISMATCH",
+          );
+        }
+        check(hash(a) === evidence.checks, "CASE_MISMATCH");
+      }
       check(
         hash(a) === hash(b) &&
           Object.keys(m.meta.checks).every(
@@ -106,7 +149,7 @@ function summary(e: string, k: string) {
         "CASE_MISMATCH",
       );
     }
-    const pairs = stored.speed.pairs.map((_: unknown, i: number) =>
+    const pairs = expected.map((_: unknown, i: number) =>
       Object.fromEntries(
         ["A", "B"].map((a) => [
           a,
@@ -126,6 +169,10 @@ function summary(e: string, k: string) {
         candidateId: k,
       }) === hash(stored),
       "SOURCE_MISMATCH",
+    );
+    stored.writes = writeDiagnostics(
+      pairs,
+      expected.map((p: { order: string }) => p.order),
     );
   }
   return stored;
@@ -166,7 +213,7 @@ export function compare(e: string, selected?: string[]) {
     decision,
     noise,
     calibrated,
-    alternatives: ["keep", ...rows],
+    alternatives: ["keep", ...rows.map(({ writes: _, ...row }) => row)],
   };
   const fmt = (x: any) =>
     x?.pairs.length === 1
@@ -180,6 +227,12 @@ export function compare(e: string, selected?: string[]) {
           "]"
         : "—";
   if (!selected) {
+    save(
+      dir + "/writes.json",
+      Object.fromEntries(
+        rows.filter((r) => r.writes).map((r) => [r.candidateId, r.writes]),
+      ),
+    );
     save(dir + "/comparison.json", comparison);
     save(
       dir + "/report.md",
@@ -193,6 +246,13 @@ export function compare(e: string, selected?: string[]) {
         "",
         "Fixture " +
           m.fixture +
+          ", profile " +
+          (m.profile ?? "reference") +
+          " (" +
+          m.cpu +
+          " CPU, " +
+          m.memory / 2 ** 20 +
+          " MiB)" +
           ", seed " +
           m.seed +
           ". Lower latency is better. Ratios show paired geometric means and descriptive 95% intervals.",
@@ -220,7 +280,33 @@ export function compare(e: string, selected?: string[]) {
           ].join("|"),
         ),
         "",
-        "Warm cache, serial pairs on one host. No global cache flush. Six pairs offer limited precision. p95 below 100 samples is exploratory. Results cover these cases only. Writes use a single synchronous client. Check raw timings and plans before deployment. Index builds may block writes. Review locks, storage, rollback and deployment strategy separately.",
+        "Warm cache, serial pairs on one host. No global cache flush. Confirmation uses six pairs and extended runs use twelve. Intervals are descriptive. p95 below 100 samples is exploratory. Results cover these cases only. Writes use a single synchronous client. Check raw timings and plans before deployment. Index builds may block writes. Review locks, storage, rollback and deployment strategy separately.",
+        "",
+        "## Write variability",
+        "",
+        "Mean client milliseconds per transaction, baseline → candidate. Overhead includes BEGIN, COMMIT and client work outside both statements. AB and BA show throughput ratios by order. See writes.json for batch tails and phase breakdowns.",
+        "",
+        "| Candidate | Insert | Update | Overhead | AB | BA | Ratio range |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+        ...rows
+          .filter((r) => r.writes)
+          .map((r) => {
+            const w = r.writes;
+            const phase = (k: string) =>
+              w.baselineMs[k].toFixed(3) + " → " + w.candidateMs[k].toFixed(3);
+            return [
+              "",
+              r.candidateId,
+              phase("insert"),
+              phase("update"),
+              phase("overhead"),
+              w.ab?.toFixed(3) ?? "—",
+              w.ba?.toFixed(3) ?? "—",
+              w.min.toFixed(3) + "–" + w.max.toFixed(3),
+              "",
+            ].join("|");
+          }),
+        "",
         "## Trial order and setup",
         ...rows.flatMap((r) =>
           r.speed
@@ -261,7 +347,9 @@ export function compare(e: string, selected?: string[]) {
             : [],
         ),
         "## Reproduce",
-        "From the repository root with this active lab, create a fresh experiment with the same limits and seed. Replace EXP with its ID.",
+        "For a stopped lab use `node dist/cli.js lab recreate --experiment " +
+          e +
+          "` instead of the experiment creation command below. Replace EXP with the new ID. Stop the lab after testing.",
         "~~~sh",
         "node dist/cli.js experiment create --lab " +
           m.lab +
@@ -270,14 +358,20 @@ export function compare(e: string, selected?: string[]) {
           " --limits " +
           dir +
           "/limits.json",
-        ...rows.map(
-          (r) =>
-            "node dist/cli.js candidate run --experiment EXP --mode " +
-            r.mode +
-            " --file " +
-            directory(e, r.candidateId) +
-            "/spec.json",
-        ),
+        ...[...rows]
+          .sort(
+            (a, b) =>
+              load(directory(e, a.candidateId) + "/job.json").started -
+              load(directory(e, b.candidateId) + "/job.json").started,
+          )
+          .map(
+            (r) =>
+              "node dist/cli.js candidate run --experiment EXP --mode " +
+              r.mode +
+              " --file " +
+              directory(e, r.candidateId) +
+              "/spec.json",
+          ),
         "~~~",
         ...rows.flatMap((r) => [
           "## " + r.candidateId,

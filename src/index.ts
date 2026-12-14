@@ -1,5 +1,5 @@
 import { id, one, load, labInfo, check, home, hash } from "./core.js";
-import { create, stop, verify } from "./postgres.js";
+import { create, stop, verify, type Lab, type resources } from "./postgres.js";
 import { experiment, submit, execute, locked, run } from "./jobs.js";
 import { compare, directory } from "./report.js";
 import { existsSync, readdirSync } from "node:fs";
@@ -39,6 +39,7 @@ type Outputs = {
     indexes: { indexdef: string }[];
     counts: Record<string, number>;
     cap: typeof import("./core.js").cap;
+    resources: ReturnType<typeof resources>;
     expires: number;
   };
   inspect_workload: typeof workload & { diagnostics?: Record<string, unknown> };
@@ -53,8 +54,9 @@ type Outputs = {
 export function call<K extends Operation>(
   op: K,
   input: Input<K>,
+  signal?: AbortSignal,
 ): Promise<Outputs[K]> {
-  return dispatch(op, input);
+  return dispatch(op, input, undefined, false, signal);
 }
 export { candidateSchema, indexSchema, type Candidate } from "./core.js";
 export { defaults, type Limits, type Mode } from "./stats.js";
@@ -64,9 +66,10 @@ export async function createLab(
   lab: string,
   fixture = "tiny",
   indexed = false,
+  profile?: Lab["profile"],
 ) {
   return locked(lab, async () => {
-    const l = await create(lab, fixture, indexed);
+    const l = await create(lab, fixture, indexed, profile);
     return { lab, fixture, indexed, meta: l.meta };
   });
 }
@@ -109,7 +112,12 @@ export async function recreate(e: string) {
     check(Date.now() - l.created >= 86400000, "LAB_BUSY");
     await stopLab(m.lab);
   }
-  const fresh = await createLab(m.lab, m.fixture, m.indexed);
+  const fresh = await createLab(
+    m.lab,
+    m.fixture,
+    m.indexed,
+    m.profile ?? "reference",
+  );
   check(
     fresh.meta.source === m.meta.source &&
       hash(fresh.meta.checks) === hash(m.meta.checks),

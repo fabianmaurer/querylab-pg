@@ -119,56 +119,17 @@ export async function arm(
       },
       "reader",
     );
-    const batches: number[] = [];
     const setupAndReadsMs = now() - start;
-    await using(
+    const { batches, writeCounters } = await writeProbe(
       l,
-      "trial",
-      async (c) => {
-        check(
-          keys.length >= 200 * (5 + plan.writes),
-          "BUDGET insufficient rows",
-        );
-        for (let i = 0; i < 5 + plan.writes; i++) {
-          guard();
-          const a = i * 100,
-            b = a + Math.floor(keys.length / 2),
-            insert = [keys.slice(a, a + 100)],
-            update = [keys.slice(b, b + 100)];
-          try {
-            const s = now();
-            await c.query("BEGIN");
-            const x = now(),
-              ins = await c.query(
-                "INSERT INTO bench.trips SELECT id+10000000,pickup,dropoff,pu,dest,pay,total FROM bench.trips WHERE id=ANY($1::bigint[]) ORDER BY id",
-                insert,
-              ),
-              y = now(),
-              upd = await c.query(
-                "UPDATE bench.trips SET total=total+0.01,dest=dest%260+1 WHERE id=ANY($1::bigint[])",
-                update,
-              ),
-              z = now();
-            check(ins.rowCount === 100 && upd.rowCount === 100, "write count");
-            await c.query("COMMIT");
-            const ms = now() - s;
-            log({
-              batch: i,
-              warm: i < 5,
-              insertMs: y - x,
-              updateMs: z - y,
-              ms,
-            });
-            if (i >= 5) batches.push(ms);
-          } catch (e) {
-            log({ batch: i, error: "write failed" });
-            throw e;
-          }
-        }
-      },
-      "writer",
+      keys,
+      plan.writes,
+      guard,
+      log,
+      true,
     );
     const metrics = {
+      writeCounters,
       setupMs,
       builds,
       added,
@@ -188,4 +149,88 @@ export async function arm(
     save(dir + "/metrics.json", metrics);
     return metrics;
   });
+}
+
+export async function writeProbe(
+  l: Lab,
+  keys: string[],
+  count: number,
+  guard: () => void,
+  log: (row: object) => void,
+  touchDest: boolean,
+) {
+  const batches: number[] = [];
+
+  // Sample after reads, outside all timed transactions. Clone-local table
+  // counters reset when cloned. WAL is cluster-wide and diagnostic only.
+  const walStart = await using(
+    l,
+    "trial",
+    async (c) =>
+      (await c.query("SELECT pg_current_wal_insert_lsn() AS lsn")).rows[0].lsn,
+  );
+  await using(
+    l,
+    "trial",
+    async (c) => {
+      check(keys.length >= 200 * (5 + count), "BUDGET insufficient rows");
+      for (let i = 0; i < 5 + count; i++) {
+        guard();
+        const a = i * 100,
+          b = a + Math.floor(keys.length / 2),
+          insert = [keys.slice(a, a + 100)],
+          update = [keys.slice(b, b + 100)];
+        try {
+          const s = now();
+          await c.query("BEGIN");
+          const x = now(),
+            ins = await c.query(
+              "INSERT INTO bench.trips SELECT id+10000000,pickup,dropoff,pu,dest,pay,total FROM bench.trips WHERE id=ANY($1::bigint[]) ORDER BY id",
+              insert,
+            ),
+            y = now(),
+            upd = await c.query(
+              touchDest
+                ? "UPDATE bench.trips SET total=total+0.01,dest=dest%260+1 WHERE id=ANY($1::bigint[])"
+                : "UPDATE bench.trips SET total=total+0.01 WHERE id=ANY($1::bigint[])",
+              update,
+            ),
+            z = now();
+          check(ins.rowCount === 100 && upd.rowCount === 100, "write count");
+          await c.query("COMMIT");
+          const end = now(),
+            ms = end - s;
+          log({
+            batch: i,
+            warm: i < 5,
+            beginMs: x - s,
+            commitMs: end - z,
+            insertMs: y - x,
+            updateMs: z - y,
+            ms,
+          });
+          if (i >= 5) batches.push(ms);
+        } catch (e) {
+          log({ batch: i, error: "write failed" });
+          throw e;
+        }
+      }
+    },
+    "writer",
+  );
+  const writeCounters = await using(
+    l,
+    "trial",
+    async (c) =>
+      (
+        await c.query(
+          `SELECT n_tup_ins::int AS inserts,n_tup_upd::int AS updates,
+      n_tup_hot_upd::int AS hot,n_tup_newpage_upd::int AS "newPage",
+      pg_wal_lsn_diff(pg_current_wal_insert_lsn(),$1::pg_lsn)::float8 AS "clusterWalBytes"
+      FROM pg_stat_user_tables WHERE schemaname='bench' AND relname='trips'`,
+          [walStart],
+        )
+      ).rows[0],
+  );
+  return { batches, writeCounters };
 }

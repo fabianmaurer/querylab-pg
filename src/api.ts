@@ -23,7 +23,7 @@ import {
   submit,
 } from "./jobs.js";
 import { compare, directory, planSummary, proposal } from "./report.js";
-import { using } from "./postgres.js";
+import { using, resources } from "./postgres.js";
 const key = z.string().regex(/^[a-f0-9]{32}$/);
 const labId = name.describe("Owned local lab name"),
   experimentId = key.describe("Experiment identifier"),
@@ -145,6 +145,7 @@ export async function call(
   input: unknown,
   scope?: string,
   background = false,
+  signal?: AbortSignal,
 ): Promise<any> {
   const a: any = schemas[op].parse(input);
   if (op === "read_page") {
@@ -175,6 +176,7 @@ export async function call(
           ]),
         ),
         cap,
+        resources: resources(l.profile),
         expires: l.created + 86400000,
       };
     }
@@ -240,7 +242,7 @@ export async function call(
         const queuedJob = await submit(e, a.candidate, a.mode);
         resolve(queuedJob);
         if (!queuedJob.duplicate) {
-          await execute(queuedJob);
+          await execute(queuedJob, signal);
           compare(e);
         }
         return status(queuedJob.jobId);

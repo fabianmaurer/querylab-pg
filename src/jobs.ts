@@ -11,6 +11,7 @@ import { arch, platform, cpus, totalmem } from "node:os";
 import {
   id,
   hash,
+  armDigest,
   load,
   save,
   labInfo,
@@ -32,7 +33,14 @@ import {
   type Mode,
   type Metrics,
 } from "./stats.js";
-import { image, verify, using, type Lab } from "./postgres.js";
+import {
+  image,
+  verify,
+  using,
+  type Lab,
+  resources,
+  verifyLimits,
+} from "./postgres.js";
 import { arm, ids } from "./measure.js";
 import { workload, shares, type Case } from "./workload.js";
 export const run = (e: string) => "runs/" + name.parse(e),
@@ -100,9 +108,10 @@ export function experiment(
   const l = ready(lab),
     experimentId = id(),
     dir = run(experimentId);
+  verifyLimits(l);
   const manifest = {
     host: { model: cpus()[0]?.model, cpus: cpus().length, memory: totalmem() },
-    version: 1,
+    version: 2,
     tool: "0.1.0",
     lab,
     created: l.created,
@@ -124,8 +133,7 @@ export function experiment(
     arch: arch(),
     os: platform(),
     node: process.version,
-    cpu: 2,
-    memory: 3 * 2 ** 30,
+    ...resources(l.profile),
     workload: hash(workload),
     sql: hash(sql),
   };
@@ -140,9 +148,16 @@ export async function submit(experimentId: string, input: unknown, mode: Mode) {
     l = ready(m.lab),
     spec = candidateSchema.parse(input);
   modeSchema.parse(mode);
+  verifyLimits(l);
   await validate(spec);
   check(
-    l.created === m.created &&
+    m.version === 2 &&
+      m.profile === resources(l.profile).profile &&
+      m.cpu === resources(l.profile).cpu &&
+      m.memory === resources(l.profile).memory &&
+      m.arch === arch() &&
+      m.os === platform() &&
+      l.created === m.created &&
       hash(l.meta) === hash(m.meta) &&
       m.workload === hash(workload) &&
       hash(cap) === hash(m.cap) &&
@@ -199,7 +214,7 @@ export async function submit(experimentId: string, input: unknown, mode: Mode) {
   return job;
 }
 export const empty: Candidate = { indexes: [], rewrites: {} };
-export async function execute(job: any) {
+export async function execute(job: any, signal?: AbortSignal) {
   const { experimentId: e, candidateId, jobId, mode } = job,
     dir = run(e),
     path = dir + "/candidates/" + candidateId,
@@ -214,7 +229,10 @@ export async function execute(job: any) {
     save(path + "/job.json", job);
   };
   function guard() {
-    check(!existsSync(jobPath(jobId) + ".cancel"), "CANCELLED");
+    check(
+      !signal?.aborted && !existsSync(jobPath(jobId) + ".cancel"),
+      "CANCELLED",
+    );
     check(Date.now() - job.started < cap.wall, "TIMEOUT");
   }
   let watchdog: ReturnType<typeof setInterval> | undefined;
@@ -259,6 +277,7 @@ export async function execute(job: any) {
     phase("validating");
     await validate(spec);
     await edges(l, spec, path);
+    save(path + "/checks.expected.json", l.meta.checks);
     const pairs: Record<string, Metrics>[] = [];
     for (const [i, p] of plans.entries()) {
       const pair: Record<string, Metrics> = {};
@@ -281,6 +300,19 @@ export async function execute(job: any) {
       pairs.push(pair);
     }
     guard();
+    const evidence = {
+      edges: hash(load(path + "/edges.json")),
+      checks: hash(l.meta.checks),
+      arms: plans.map((p, i) =>
+        Object.fromEntries(
+          [...p.order].map((label) => {
+            return [label, armDigest(path + "/trials/" + i + "/" + label)];
+          }),
+        ),
+      ),
+    };
+    save(path + "/evidence.json", evidence);
+    job.evidence = hash(evidence);
     const summary = {
       candidateId,
       mode,

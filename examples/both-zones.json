@@ -1,0 +1,24 @@
+{
+  "indexes": [
+    {
+      "table": "bench.trips",
+      "keys": [
+        {
+          "column": "pu",
+          "direction": "ASC"
+        }
+      ],
+      "include": []
+    },
+    {
+      "table": "bench.trips",
+      "keys": [
+        {
+          "column": "dest",
+          "direction": "ASC"
+        }
+      ]
+    }
+  ],
+  "rewrites": {}
+}
