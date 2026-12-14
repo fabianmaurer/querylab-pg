@@ -12,4 +12,7 @@ Local Git only. User requested broad end-to-end tests, no unit tests, no npm or 
 - Scored 500-batch reference · 71d29220ad8736fccb74d82e37bde3ec. Stable six-pair control. Twelve pickup-zone pairs confirmed 1.741× reads and 0.928 writes [0.905, 0.950] under balanced. See eval/WRITE-STUDY.md. Replay identical, review SQL exported locally. Docker and WSL verified stopped.
 - Compact pilot · Scorer d77b45f, stable 100-batch preflight 6625f37220ba0024a91d50e2b49b0618. Rotated private seed. Resumed T1 and T3 on a matching recreated lab. All 16 grades complete, 15 distinct measurements replayed exactly. T2 and T3 qualified. Both controls passed. Keep T1, T4, T5 and T7 exploratory. See eval/PILOT.md and private campaign-recalibration/report.json. Docker and WSL verified stopped. Agent smoke and main study unrun, pending authorization.
 
+- Supplemental T1 · 9ac02c43d893ad2e995fe1926f975cdb, 500 batches, keep due to unstable control. No regrading. Added per-task timing and results to smoke and rehearsal reports. Lint, four offline end-to-end checks and replay passed. Docker and WSL stopped.
+- Next · Nine-session harness check pending agent authorization. Use campaign-recalibration/report.json for the pilot input. Provision identical isolated clients including psql and pgbench (absent from host PATH). T1 and T4 exploratory, T8 control. No primary contrast in smoke.
+
 Replay without Docker with `node dist/cli.js compare --experiment faab4a36fae038b114ff0099ba42ddb0`. Keep Docker and WSL stopped when finished.

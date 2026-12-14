@@ -17,6 +17,12 @@ T6 passed the zero-storage decision and T8 passed the boundary review for both a
 
 The local judge at d77b45f used six pairs, 200 timed reads and 100 measured batches per arm on the reference profile. We rotated the private seed and froze all references before grading. Both cases and indexes changed since the first pilot, so the results cannot isolate the effect of smaller indexes. After a pause at 12 grades, T1 and T3 ran on a recreated lab with matching source, indexes and settings. All 16 grades completed without infrastructure retries. Offline replay reproduced all 15 distinct measurements exactly. T6 shared one unchanged comparison. The private report is in campaign-recalibration/report.json.
 
+## Supplemental T1 check · 14 December 2026
+
+Experiment `9ac02c43d893ad2e995fe1926f975cdb` reused the compact pilot's private T1 cases, target weights, candidate and limits. Six fresh paired measurements per comparison used 500 write batches and the associated larger row set. The pickup-zone index measured 5.977× reads [5.883, 6.080] and 0.931 writes [0.913, 0.953]. The unchanged control measured 1.058 writes [0.992, 1.142], outside the permitted stability band. The decision was **keep**. Offline replay reproduced the comparison exactly. T1 remains exploratory and the original 100-batch pilot grades stand.
+
+The nine-session smoke test checks the harness on T1, T4 and T8. With this pilot, both optimization tasks are exploratory and T8 is a correctness control. Use the per-task results to inspect submissions and elapsed time. No primary optimization comparison is possible in that smoke test.
+
 ## Original references · 13 December 2026
 
 **Keep the baseline.** All six reference changes preserved results and met their storage budgets, but each missed its required write throughput. These results concern one reference per optimization task. Other candidates may qualify. All six tasks remain exploratory.

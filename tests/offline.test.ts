@@ -19,6 +19,9 @@ test("frozen harness keeps invalid, missing, timed out and unchanged answers and
   const f = run("prepare", "--stage", "fake");
   expect(f.count).toBe(24);
   expect(run("report").pending).toBe(24);
+  expect(readFileSync(join(dir, "report.md"), "utf8")).toContain(
+    "|T1|Optimization|Pending|Pending|Pending|",
+  );
   const rehearsal = f.sessions.find(
     (s: any) => s.task === "T5" && s.arm === "A",
   );
@@ -45,6 +48,10 @@ test("frozen harness keeps invalid, missing, timed out and unchanged answers and
   expect(run("judge")).toEqual(first);
   const report = run("report");
   expect(report.pending).toBe(0);
+  const markdown = readFileSync(join(dir, "report.md"), "utf8");
+  expect(markdown).toContain("|T5|Optimization|Keep");
+  expect(markdown).toContain("|T6|Control|Pass");
+  expect(markdown).not.toContain("|Pending|");
   expect(
     report.stats.every(
       (s: any) => s.n === 6 && s.controlN === 2 && s.tokens.total === null,

@@ -19,6 +19,41 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
   const eligible = (r: any) => !control(r) && !excluded.includes(r.task);
   const pending = p.sessions.length - rows.length,
     arms = p.stage === "pilot" ? ["control", "reference"] : ["A", "B", "C"];
+  const taskTable: string[] = [];
+  if (p.stage === "smoke" || p.stage === "fake") {
+    taskTable.push(
+      "## Harness checks",
+      "Each cell shows the judged result and elapsed seconds. Exploratory tasks and controls are excluded from optimization totals. These sessions cannot establish an interface advantage.",
+      "| Task | Role | A · Standard | B · CLI | C · MCP |",
+      "|---|---|---|---|---|",
+    );
+    for (const task of [
+      ...new Set<string>(p.sessions.map((s: any) => s.task)),
+    ].sort()) {
+      const role = control({ task })
+        ? "Control"
+        : excluded.includes(task)
+          ? "Exploratory"
+          : "Optimization";
+      const cells = arms.map((arm) => {
+        const row = rows.find((r) => r.task === task && r.arm === arm);
+        if (!row) return "Pending";
+        const result = row.success
+          ? "Pass"
+          : row.reason === "keep"
+            ? "Keep"
+            : "Fail";
+        return (
+          result +
+          " · " +
+          (row.meta?.seconds == null
+            ? "time unavailable"
+            : row.meta.seconds + " s")
+        );
+      });
+      taskTable.push(["", task, role, ...cells, ""].join("|"));
+    }
+  }
   const stats = arms.map((arm) => {
     const a = rows.filter((r) => r.arm === arm),
       opts = a.filter(eligible),
@@ -139,7 +174,10 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
           ? "Simulated harness results only."
           : p.stage === "main"
             ? "Single dataset. Intervals cluster by task and are descriptive."
-            : "Pilot only. No product claims."),
+            : p.stage === "smoke"
+              ? "Harness check only."
+              : "Pilot only. No product claims."),
+      ...taskTable,
       "Exploratory tasks " + exploratory.join(", "),
       "| Arm | Success | Controls | Invalid | Median capped s | Tokens | Utility |",
       "|---|---|---|---|---|---|---|",
@@ -147,7 +185,7 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
         [
           "",
           s.arm,
-          s.success + "/" + s.n,
+          s.n ? s.success + "/" + s.n : "No eligible results",
           s.controls + "/" + s.controlN,
           s.invalid,
           s.medianCapped,
