@@ -30,6 +30,7 @@ const config = z.strictObject({
   systemPrompt: z.string().min(1),
   scorerCommit: z.string().regex(/^[a-f0-9]{40}$/),
   pilotReferences: z.enum(["original", "compact"]).optional(),
+  smokeFirstTask: z.enum(["T1", "T2"]).optional(),
   tokenLimit: z.number().int().positive().nullable(),
   deviations: z.array(z.string()),
   seed: z.number().int(),
@@ -69,6 +70,11 @@ async function prepare(dir: string, v: any) {
     ? { seed: 42, deviations: ["Simulated sessions only"], tokenLimit: null }
     : config.parse(load(v.config));
   const compact = "pilotReferences" in cfg && cfg.pilotReferences === "compact";
+  check(
+    stage === "smoke" || !("smokeFirstTask" in cfg),
+    "INVALID_SPEC smoke only",
+  );
+  const first = ("smokeFirstTask" in cfg && cfg.smokeFirstTask) || "T1";
   check(
     stage === "pilot" || !("pilotReferences" in cfg),
     "INVALID_SPEC pilot only",
@@ -115,7 +121,7 @@ async function prepare(dir: string, v: any) {
     sessions: Session[] = [];
   for (let rep = 0; rep < (stage === "main" ? 3 : 1); rep++) {
     for (const t of shuffle([...tasks], rng)) {
-      if (stage === "smoke" && !["T1", "T4", "T8"].includes(t.id)) continue;
+      if (stage === "smoke" && ![first, "T4", "T8"].includes(t.id)) continue;
       const arms =
         stage === "pilot" ? ["control", "reference"] : ["A", "B", "C"];
       const offset = (tasks.indexOf(t) + rep) % arms.length;

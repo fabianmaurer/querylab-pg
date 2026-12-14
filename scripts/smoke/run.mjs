@@ -1,0 +1,310 @@
+// Local operator runner. Invoke only after subscription usage is authorized.
+import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { id, load, save, check, hash, read } from "../../dist/core.js";
+import { createLab, stopLab } from "../../dist/index.js";
+import { evaluate } from "../../dist/eval.js";
+import { compare } from "../../dist/report.js";
+import { workspace, docker, clientImage, guide } from "./box.mjs";
+import { agent } from "./codex.mjs";
+const dir = "campaign-smoke-compact",
+  pilot = "campaign-recalibration/report.json";
+const text = (cmd, args) =>
+  execFileSync(cmd, args, {
+    encoding: "utf8",
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+const common =
+  "One independent database exercise. Do not delegate or use external sources. Use only the workspace MCP shell and any task tools explicitly offered in tools.txt. All file operations must be through that shell in /work. Read prompt.txt, tools.txt, task.json, workload.json and solution.schema.json. Write final solution.json and evidence.md in /work before finishing. You have 900 seconds inclusive of all work. No questions. Do not disclose connection secrets. End immediately after submission.";
+const clients =
+  'The workspace shell is Alpine Linux. Use sh heredocs for editing, python3 with psycopg2, node with require("pg"), psql -X and pgbench. Environment defaults connect to the disposable reader database. Do not print credentials. neutral accepts one quoted JSON request, e.g. neutral \'{"op":"reset"}\' or neutral \'{"op":"batch"}\' or neutral \'{"op":"index","index":INDEX_SPEC}\'. No connect call needed. Reset removes trial changes. Keep your scripts in /work. The elapsed time in shell output includes model time.';
+const extra =
+  "QueryLab uses a separate fresh matching lab. Use the supplied labId, mixed workload and task limits. The public mixed speed metric may differ from the task target. Compare results through compare_candidates. Submission format is always solution.json and evidence.md, independent of proposal export.";
+const launch = {
+  A: "",
+  B: "Use querylab OPERATION --file input.json with JSON arguments. querylab --help lists schemas. submit_candidate waits for completion.",
+  C: "Use the querylab MCP tools. submit_candidate returns a job for polling.",
+};
+const ref = "smoke-grade-plain",
+  idx = "smoke-grade-indexed";
+const commit = text("git", ["rev-parse", "HEAD"]);
+const client = text("codex", ["--version"]);
+const image = docker("image", "inspect", "--format", "{{.Id}}", clientImage);
+const config = {
+  model: "gpt-6.2-sol",
+  snapshot: null,
+  effort: "medium",
+  client,
+  systemPrompt: common,
+  scorerCommit: commit,
+  tokenLimit: null,
+  seed: 42,
+  smokeFirstTask: "T2",
+  tools: [
+    "workspace.shell",
+    "psql",
+    "pgbench",
+    "python3",
+    "node",
+    "editor",
+    "neutral",
+    "B CLI",
+    "C MCP",
+  ],
+  deviations: [
+    "T2 replaces T1 as approved. T4 exploratory. T8 control.",
+    "Subscription CLI built-in system instructions not user-configurable. Recorded shared operator prompt.",
+    "Networkless client " +
+      image +
+      " accessed by workspace MCP shell in every arm. B uses the scoped JSON operation CLI. Time cap only. Token telemetry includes cache hits.",
+  ],
+};
+const fingerprint = hash({ common, clients, extra, launch, guide, config });
+async function withLab(lab, indexed, fn) {
+  const l = await createLab(lab, "tlc-2024-01", indexed, "reference");
+  try {
+    return await fn(l);
+  } finally {
+    await stopLab(lab);
+  }
+}
+async function prepare() {
+  const file = dir + "/freeze.json";
+  if (!existsSync(file)) {
+    const cfg = dir + "/config.json";
+    save(cfg, config);
+    const secret = id() + id();
+    writeFileSync(dir + "/private-seed", secret, { flag: "wx", mode: 0o600 });
+    save(dir + "/launcher.json", {
+      fingerprint,
+      common,
+      clients,
+      extra,
+      launch,
+      guide,
+    });
+    await withLab(ref, false, () =>
+      withLab(idx, true, async () => {
+        process.env.QUERYLAB_SECRET = secret;
+        try {
+          await evaluate("prepare", {
+            stage: "smoke",
+            dir,
+            lab: ref,
+            "indexed-lab": idx,
+            config: cfg,
+            pilot,
+          });
+        } finally {
+          delete process.env.QUERYLAB_SECRET;
+        }
+      }),
+    );
+  }
+  const { data: p, digest } = load(file);
+  check(
+    hash(p) === digest &&
+      hash(config) === hash(p.cfg) &&
+      load(dir + "/launcher.json").fingerprint === fingerprint &&
+      hash(load(pilot)) === p.labs.pilotHash,
+    "Freeze mismatch",
+  );
+  check(
+    p.sessions.length === 9 &&
+      p.sessions.every((s) => ["T2", "T4", "T8"].includes(s.task)),
+  );
+  console.log(
+    "Freeze",
+    digest,
+    p.sessions.map((s) => s.task + s.arm).join(" "),
+  );
+  return p;
+}
+async function measure(s, engine, folder, { box, execute, logs }) {
+  const start = Date.now(),
+    started = new Date(start).toISOString();
+  const c = agent(box, start, s.arm === "C" ? engine : null, common);
+  let stderr = "",
+    usage,
+    errors = [],
+    events = [],
+    timeout = false;
+  const timer = setTimeout(() => {
+    timeout = true;
+    c.kill();
+  }, 900000);
+  c.stderr.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
+  createInterface({ input: c.stdout }).on("line", (line) => {
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (e.type === "turn.completed") usage = e.usage;
+    if (e.type === "error" || e.type === "turn.failed")
+      errors.push(e.message || e.error?.message);
+    const item = e.item;
+    if (e.type === "item.completed" && item?.type === "mcp_tool_call") {
+      events.push({
+        ms: Date.now() - start,
+        tool: item.tool,
+        server: item.server,
+        status: item.status,
+        operation: item.arguments?.command?.split(/\s+/)[0]?.slice(0, 30),
+        candidate: item.arguments?.candidate,
+        request: hash(item.arguments || {}),
+        result: hash(item.result || {}),
+      });
+    }
+  });
+  const [exit] = await once(c, "close");
+  clearTimeout(timer);
+  const seconds = (Date.now() - start) / 1000;
+  const failed = !timeout && (exit !== 0 || !usage);
+  const audit = {
+    started,
+    seconds,
+    tokens: usage ? usage.input_tokens + usage.output_tokens : null,
+    calls: events.length,
+    tested: null,
+    dbSeconds: null,
+    cost: null,
+    failure: timeout ? "budget overrun" : failed ? "client failure" : null,
+  };
+  save(folder + "/trace.json", {
+    started,
+    exit,
+    usage,
+    events,
+    logs,
+    errors: errors.map((v) => String(v).slice(0, 240)),
+    timedOut: timeout,
+  });
+  if (failed && !events.length)
+    throw Error(
+      "Client unavailable. Paused. " + (errors.at(-1) || stderr).slice(-300),
+    );
+  save(folder + "/audit.json", audit);
+  if (!timeout && seconds <= 900) {
+    for (const f of ["solution.json", "evidence.md"]) {
+      const b = await execute(
+        "node",
+        "-e",
+        "const fs=require('fs'),f=process.argv[1];if(fs.existsSync(f)&&fs.lstatSync(f).isFile()&&fs.statSync(f).size<=65536)console.log(fs.readFileSync(f).toString('base64'))",
+        f,
+      );
+      if (b)
+        writeFileSync(folder + "/" + f, Buffer.from(b, "base64"), {
+          mode: 0o600,
+        });
+    }
+  }
+  console.log(
+    "Finished",
+    s.task,
+    s.arm,
+    seconds.toFixed(1),
+    "s",
+    events.length,
+    "calls",
+    audit.tokens,
+    "tokens",
+    existsSync(folder + "/solution.json") ? "submitted" : "missing",
+  );
+  if (failed)
+    throw Error("Client stopped mid-session. Review before resuming.");
+}
+async function session(p, s) {
+  const folder = dir + "/operator/" + s.session,
+    bundle = dir + "/bundles/" + s.session;
+  if (existsSync(dir + "/submissions/" + s.session + ".json")) return;
+  if (!existsSync(folder + "/audit.json")) {
+    console.log("Preload", s.task, s.arm);
+    const files = Object.fromEntries(
+      readdirSync(bundle).map((f) => [f, read(bundle + "/" + f)]),
+    );
+    files["tools.txt"] += "\n" + clients;
+    const lab = "reader-" + id(),
+      engine = "engine-" + id();
+    if (s.arm !== "A")
+      files["tools.txt"] +=
+        "\n" +
+        extra +
+        "\n" +
+        launch[s.arm] +
+        "\nlabId " +
+        engine +
+        "\nSee operations.txt for schemas.";
+    if (s.arm !== "A") files["operations.txt"] = guide;
+    const preflight = (l) =>
+      check(
+        ["source", "indexes", "settings"].every(
+          (k) => hash(l.meta[k]) === hash(p.labs.plain[k]),
+        ),
+        "Lab mismatch",
+      );
+    const run = () =>
+      workspace(lab, engine, s.arm, files, async (ctx) => {
+        save(folder + "/workspace.json", {
+          engine: s.arm === "A" ? null : engine,
+          lab,
+          digest: hash(files),
+        });
+        console.log("Start", s.task, s.arm, new Date().toISOString());
+        await measure(s, engine, folder, ctx);
+      });
+    await withLab(lab, false, async (l) => {
+      preflight(l);
+      if (s.arm === "A") return run();
+      await withLab(engine, false, async (q) => {
+        preflight(q);
+        await run();
+      });
+    });
+  }
+  await evaluate("ingest", { dir, session: s.session, file: folder });
+}
+check(
+  process.argv[2] === "--subscription-smoke",
+  "Specify --subscription-smoke only with authorization",
+);
+const login = spawnSync("codex.exe", ["login", "status"], {
+  encoding: "utf8",
+  windowsHide: true,
+});
+check(
+  login.status === 0 &&
+    (login.stdout + login.stderr).includes("Logged in using ChatGPT"),
+  "ChatGPT login required",
+);
+const p = await prepare();
+for (const s of p.sessions) await session(p, s);
+console.log("All sessions ingested");
+await withLab(ref, false, async () => {
+  for (const s of p.sessions) {
+    const [r] = await evaluate("judge", { dir, session: s.session });
+    console.log("Graded", s.task, s.arm, r.success, r.reason);
+    check(
+      existsSync(dir + "/grades/" + s.session + ".json"),
+      "Judge infrastructure issue",
+    );
+  }
+});
+const report = await evaluate("report", { dir });
+check(!report.pending);
+const seen = new Set();
+for (const row of load(dir + "/report.json").rows) {
+  const m = row.trial?.measurement;
+  if (!m?.speed || seen.has(m.experimentId)) continue;
+  const { experimentId, ...rest } = m;
+  check(
+    hash(compare(experimentId).alternatives[1]) === hash(rest),
+    "Replay mismatch",
+  );
+  seen.add(experimentId);
+}
+console.log("Replayed", seen.size, "distinct measurements");

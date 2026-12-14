@@ -95,7 +95,11 @@ async function main() {
       return serve(name.parse(labId));
     default:
       if (Object.hasOwn(schemas, op))
-        return call(op as Operation, load(v.file));
+        return call(
+          op as Operation,
+          load(v.file),
+          v.lab === undefined ? undefined : name.parse(v.lab),
+        );
       throw Error("INVALID_SPEC unknown command. See README.md");
   }
 }
