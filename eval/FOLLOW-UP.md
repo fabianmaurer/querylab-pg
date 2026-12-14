@@ -1,6 +1,21 @@
 # Pickup-zone index follow-up · 14 December 2026
 
-**Review one ordinary B-tree on bench.trips(pu).** Keep the original queries, including the ID tie-break. PostgreSQL 17.12 measured a 1.725× mixed read speedup with 19.66 MiB of added index space. The 12-pair write ratio was 0.933 [0.906, 0.964]. The lower bound narrowly cleared the unchanged 0.90 requirement.
+**Keep the baseline.** The pickup-zone index passed in the background profile, but its write throughput failed the full-resource replication. The earlier review SQL remains a record of that first experiment.
+
+## Full-resource replication
+
+| Profile | Mixed mean ms, before → after | Read speedup [95% interval] | Write ratio [95% interval] | Decision |
+|---|---:|---:|---:|---|
+| Background, 1 CPU and 768 MiB | 198.86 → 115.29 | 1.725 [1.722, 1.729] | 0.933 [0.906, 0.964] | Confirmed |
+| Reference, 2 CPUs and 3 GiB | 212.82 → 121.82 | 1.747 [1.725, 1.774] | 0.849 [0.801, 0.893] | Rejected |
+
+Each run used a fresh six-pair unchanged control and 12 paired comparisons of the same B-tree on bench.trips(pu). The pinned PostgreSQL 17.12 image, Node 24.24, source, public cases, baseline indexes, settings, seed 42, expanded schedules and limits matched. Both runs passed correctness and protected-read checks. Each index used 20,611,072 bytes. Statistics fingerprints differed after fresh analysis. All 384 corresponding diagnostic plans in the extended runs matched on node tree, index names and scan directions.
+
+Nine of twelve reference pairs missed the 0.90 write minimum. Both run orders showed the slowdown (AB 0.861, BA 0.838). Mean batch time increased from 5.431 to 6.421 ms, including 0.236 ms more for inserts, 0.467 ms for updates and 0.288 ms for transaction overhead. The reference unchanged control had a write ratio of 1.082 [0.963, 1.192], spanning individual pairs from 0.849 to 1.283. The engine did not flag the control as noisy. The variation warrants caution about the magnitude and cause of the difference between runs. The decision uses the unadjusted paired results.
+
+Replay the reference run with `node dist/cli.js compare --experiment faab4a36fae038b114ff0099ba42ddb0`. The two profiles are scored separately. No migration was exported for the reference run.
+
+## Original background experiment
 
 These are warm-cache, single-host measurements using the public January TLC workload, seed 42, one CPU and 768 MiB of container memory. They do not establish held-out task feasibility, performance on other machines or an agent advantage. See [the earlier reference pilot](PILOT.md) for a separate experiment under different resource limits.
 
