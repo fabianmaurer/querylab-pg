@@ -1,7 +1,7 @@
 // Local operator runner. Invoke only after subscription usage is authorized.
 import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { id, load, save, check, hash, read } from "../../dist/core.js";
 import { createLab, stopLab } from "../../dist/index.js";
@@ -9,7 +9,9 @@ import { evaluate } from "../../dist/eval.js";
 import { compare } from "../../dist/report.js";
 import { workspace, docker, clientImage, guide } from "./box.mjs";
 import { agent } from "./codex.mjs";
-const dir = "campaign-smoke-compact",
+const original = "campaign-smoke-compact",
+  recovery = process.argv[3] === "--recover-standby",
+  dir = recovery ? original + "-recovery" : original,
   pilot = "campaign-recalibration/report.json";
 const text = (cmd, args) =>
   execFileSync(cmd, args, {
@@ -281,6 +283,30 @@ check(
     (login.stdout + login.stderr).includes("Logged in using ChatGPT"),
   "ChatGPT login required",
 );
+// Preserve the original recorded failure. A separate sensitivity report
+// reuses the other eight frozen grades without invoking their agents again.
+if (recovery && !existsSync(dir + "/freeze.json")) {
+  const primary = load(original + "/report.json");
+  check(!primary.pending && primary.rows.length === 9);
+  const row = primary.rows.find((r) => r.arm === "C" && r.task === "T4");
+  check(row?.meta?.failure === "budget overrun" && row.meta.seconds > 3000);
+  check(load(original + "/operator/" + row.session + "/trace.json").timedOut);
+  for (const f of ["launcher.json", "bundles", "config.json"]) {
+    cpSync(original + "/" + f, dir + "/" + f, { recursive: true });
+  }
+  for (const other of primary.rows.filter((r) => r !== row)) {
+    for (const k of ["grades", "submissions"]) {
+      const path = "/" + k + "/" + other.session + ".json";
+      cpSync(original + path, dir + path);
+    }
+  }
+  save(dir + "/interruption.json", {
+    primary: hash(primary),
+    session: row.session,
+    reason: "Windows Modern Standby, events 506 and 507. One separate retry.",
+  });
+  cpSync(original + "/freeze.json", dir + "/freeze.json");
+}
 const p = await prepare();
 for (const s of p.sessions) await session(p, s);
 console.log("All sessions ingested");
