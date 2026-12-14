@@ -1,6 +1,29 @@
 import { z } from "zod";
 import { cases, shares } from "./workload.js";
-import { cap, type Candidate } from "./core.js";
+import { cap, check, type Candidate } from "./core.js";
+export const writeFloors = Object.freeze({
+  "write-heavy": 0.98,
+  balanced: 0.9,
+  "read-heavy": 0.8,
+  analytics: 0.6,
+});
+export const profileSchema = z.enum([
+  "write-heavy",
+  "balanced",
+  "read-heavy",
+  "analytics",
+  "custom",
+]);
+export type WorkloadProfile = z.infer<typeof profileSchema>;
+export const calibrationBand = Object.freeze({ low: 0.9, high: 1.1 });
+export function writeLength() {
+  const value = process.env.QUERYLAB_WRITE_BATCHES ?? "100";
+  check(
+    value === "100" || value === "500",
+    "INVALID_SPEC QUERYLAB_WRITE_BATCHES must be 100 or 500",
+  );
+  return Number(value);
+}
 export const modeSchema = z.enum(["smoke", "scout", "confirm", "extended"]);
 export type Mode = z.infer<typeof modeSchema>;
 export const limitsSchema = z.strictObject({
@@ -15,11 +38,32 @@ export type Limits = z.infer<typeof limitsSchema>;
 export const defaults: Limits = {
   maxIndexes: Math.min(2, cap.indexes),
   maxAddedBytes: 256 * 2 ** 20,
-  minWriteRatio: 0.9,
+  minWriteRatio: writeFloors.balanced,
   protectedQueries: Object.keys(shares),
   maxReadRatio: 1.2,
   absoluteSlackMs: 2,
 };
+export function resolvePolicy(requested?: WorkloadProfile, input?: Limits) {
+  const workloadProfile = profileSchema.parse(
+    requested ??
+      (input && input.minWriteRatio !== defaults.minWriteRatio
+        ? "custom"
+        : "balanced"),
+  );
+  if (workloadProfile === "custom") {
+    check(input, "INVALID_SPEC custom requires explicit limits");
+    return { workloadProfile, limits: limitsSchema.parse(input) };
+  }
+  const minWriteRatio = writeFloors[workloadProfile];
+  check(
+    !input || input.minWriteRatio === minWriteRatio,
+    "INVALID_SPEC profile conflicts with minWriteRatio",
+  );
+  return {
+    workloadProfile,
+    limits: limitsSchema.parse({ ...(input ?? defaults), minWriteRatio }),
+  };
+}
 export function random(seed: number) {
   return () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -31,12 +75,17 @@ export function shuffle<T>(a: T[], rng: () => number) {
   }
   return a;
 }
-export function schedule(seed: number, mode: Mode, list = cases) {
+export function schedule(
+  seed: number,
+  mode: Mode,
+  list = cases,
+  confirmationWrites = 100,
+) {
   const [pairs, blocks, writes] = {
     smoke: [1, 1, 5],
     scout: [1, 3, 20],
-    confirm: [6, 10, 100],
-    extended: [12, 10, 100],
+    confirm: [6, 10, confirmationWrites],
+    extended: [12, 10, confirmationWrites],
   }[mode];
   const rng = random(seed),
     offset = Number(rng() < 0.5);

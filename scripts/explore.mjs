@@ -136,8 +136,11 @@ async function campaign() {
     await wait(1000);
     return { name, ...row };
   }
-  const control = await measure("empty", "confirm");
-  if (control.reasons.includes("NOISY"))
+  await measure("empty", "confirm");
+  if (
+    (await call("compare_candidates", { experimentId })).calibration.status !==
+    "stable"
+  )
     throw Error("NOISY. Retry on a quiet host.");
   const scouts = [];
   for (const name of names) scouts.push(await measure(name, "scout"));

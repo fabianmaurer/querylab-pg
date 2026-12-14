@@ -27,8 +27,11 @@ import {
 import {
   schedule,
   score,
-  defaults,
-  limitsSchema,
+  resolvePolicy,
+  writeLength,
+  calibrationBand,
+  type Limits,
+  type WorkloadProfile,
   modeSchema,
   type Mode,
   type Metrics,
@@ -101,17 +104,24 @@ export function ready(lab: string): Lab {
 export function experiment(
   lab: string,
   seed = 42,
-  limits = defaults,
+  limits?: Limits,
   weights = shares,
   hidden: Case[] = [],
+  profile?: WorkloadProfile,
+  confirmationWrites = hidden.length ? 100 : writeLength(),
 ) {
+  const policy = resolvePolicy(profile, limits);
+  check(
+    confirmationWrites === 100 || confirmationWrites === 500,
+    "INVALID_SPEC",
+  );
   const l = ready(lab),
     experimentId = id(),
     dir = run(experimentId);
   verifyLimits(l);
   const manifest = {
     host: { model: cpus()[0]?.model, cpus: cpus().length, memory: totalmem() },
-    version: 2,
+    version: 3,
     tool: "0.1.0",
     lab,
     created: l.created,
@@ -125,7 +135,9 @@ export function experiment(
     indexed: l.indexed,
     meta: l.meta,
     seed,
-    limits: limitsSchema.parse(limits),
+    ...policy,
+    confirmationWrites,
+    calibrationBand,
     weights,
     hidden,
     cap,
@@ -140,7 +152,13 @@ export function experiment(
   save(dir + "/manifest.json", manifest);
   save(dir + "/workload.json", workload);
   mkdirSync(dir + "/candidates");
-  return { experimentId, baseline: hash(manifest), remaining: cap.candidates };
+  return {
+    experimentId,
+    baseline: hash(manifest),
+    remaining: cap.candidates,
+    ...policy,
+    confirmationWrites,
+  };
 }
 export async function submit(experimentId: string, input: unknown, mode: Mode) {
   const dir = run(experimentId),
@@ -151,7 +169,9 @@ export async function submit(experimentId: string, input: unknown, mode: Mode) {
   verifyLimits(l);
   await validate(spec);
   check(
-    m.version === 2 &&
+    m.version === 3 &&
+      [100, 500].includes(m.confirmationWrites) &&
+      hash(m.calibrationBand) === hash(calibrationBand) &&
       m.profile === resources(l.profile).profile &&
       m.cpu === resources(l.profile).cpu &&
       m.memory === resources(l.profile).memory &&
@@ -264,8 +284,9 @@ export async function execute(job: any, signal?: AbortSignal) {
       m.seed,
       mode,
       m.hidden.length ? m.hidden : undefined,
+      m.confirmationWrites,
     );
-    const keys = await ids(l);
+    const keys = await ids(l, plans[0].writes);
     save(path + "/schedule.json", { plans, keys });
     save(path + "/manifest.json", {
       experiment: job.manifest,

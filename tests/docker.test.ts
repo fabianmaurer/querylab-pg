@@ -51,15 +51,19 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
   }
   try {
     await open();
-    expect((await ok("inspect_lab", { labId })).indexes).toHaveLength(2);
+    const inspection = await ok("inspect_lab", { labId });
+    expect(inspection.indexes).toHaveLength(2);
+    expect(inspection.writeFloors["read-heavy"]).toBe(0.8);
     expect(
       (await send("inspect_lab", { labId, unexpected: true })).isError,
     ).toBeTruthy();
-    const { experimentId } = await ok("create_experiment", {
+    const { experimentId, limits } = await ok("create_experiment", {
       labId,
+      workloadProfile: "read-heavy",
       workloadId: "mixed",
       seed: 42,
     });
+    expect(limits.minWriteRatio).toBe(0.8);
     const enqueue = (candidate: any) =>
       ok("submit_candidate", { experimentId, candidate, mode: "smoke" });
     const item = example("candidate"),
@@ -130,11 +134,20 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
       JSON.parse(raw + full.jsonFragment).alternatives.length,
     ).toBeGreaterThan(5);
     const comparison = run("compare", "--experiment", experimentId, "--json");
-    const r = await ok("compare_candidates", {
+    let r = await ok("compare_candidates", {
       experimentId,
       candidateIds: [last.candidateId],
     });
+    if (r.pageId) {
+      let parts = "";
+      while (r.pageId) {
+        parts += r.jsonFragment;
+        r = await ok("read_page", { pageId: r.pageId });
+      }
+      r = JSON.parse(parts + r.jsonFragment);
+    }
     expect(r.decision).toBe(comparison.decision);
+    expect(r.workloadProfile).toBe("read-heavy");
     expect(
       comparison.alternatives.find((a: any) => a.changes === 0).added,
     ).toBe(0);

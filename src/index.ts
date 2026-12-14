@@ -39,6 +39,7 @@ type Outputs = {
     indexes: { indexdef: string }[];
     counts: Record<string, number>;
     cap: typeof import("./core.js").cap;
+    writeFloors: typeof import("./stats.js").writeFloors;
     resources: ReturnType<typeof resources>;
     expires: number;
   };
@@ -59,7 +60,13 @@ export function call<K extends Operation>(
   return dispatch(op, input, undefined, false, signal);
 }
 export { candidateSchema, indexSchema, type Candidate } from "./core.js";
-export { defaults, type Limits, type Mode } from "./stats.js";
+export {
+  defaults,
+  writeFloors,
+  type WorkloadProfile,
+  type Limits,
+  type Mode,
+} from "./stats.js";
 export { prepare } from "./source.js";
 
 export async function createLab(
@@ -123,7 +130,15 @@ export async function recreate(e: string) {
       hash(fresh.meta.checks) === hash(m.meta.checks),
     "SOURCE_MISMATCH",
   );
-  return experiment(m.lab, m.seed, m.limits, m.weights, m.hidden);
+  return experiment(
+    m.lab,
+    m.seed,
+    m.limits,
+    m.weights,
+    m.hidden,
+    m.workloadProfile,
+    m.confirmationWrites ?? 100,
+  );
 }
 export async function demo() {
   const lab = "tiny-" + id();

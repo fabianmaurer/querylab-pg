@@ -19,7 +19,7 @@ async function main() {
     allowPositionals: true,
     options: {
       ...Object.fromEntries(
-        "lab fixture file name seed workload mode experiment job query case candidate limits page select dir session config stage indexed-lab pilot smoke"
+        "lab fixture file name seed workload profile mode experiment job query case candidate limits page select dir session config stage indexed-lab pilot smoke"
           .split(" ")
           .map((k) => [k, { type: "string" }]),
       ),
@@ -32,6 +32,10 @@ async function main() {
     experimentId = v.experiment,
     candidateId = v.candidate,
     jobId = v.job;
+  check(
+    v.profile === undefined || op === "experiment create",
+    "INVALID_SPEC --profile applies to experiment create",
+  );
   if (positionals[0] === "eval")
     return (await import("./eval.js")).evaluate(positionals[1], v);
   switch (op) {
@@ -66,6 +70,7 @@ async function main() {
       return call("create_experiment", {
         labId,
         workloadId: v.workload || "mixed",
+        workloadProfile: v.profile,
         seed: Number(v.seed ?? 42),
         limits: v.limits ? load(v.limits) : undefined,
       });

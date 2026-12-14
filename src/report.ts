@@ -14,6 +14,12 @@ import {
 import { run } from "./jobs.js";
 import { score, stats, mean, schedule } from "./stats.js";
 import { writeDiagnostics, writeProfile } from "./writes.js";
+import {
+  reliability,
+  tradeoffs,
+  floorChecks,
+  tradeoffMarkdown,
+} from "./tradeoffs.js";
 export function directory(e: string, k: string) {
   return run(e) + "/candidates/" + name.parse(k);
 }
@@ -87,6 +93,11 @@ function summary(e: string, k: string) {
     "SOURCE_MISMATCH",
   );
   const stored = load(path + "/summary.json");
+  check(
+    stored.speed ||
+      (!job.evidence && ["failed", "rejected"].includes(stored.outcome)),
+    "SOURCE_MISMATCH",
+  );
   if (existsSync(path + "/manifest.json")) {
     const fm = load(path + "/manifest.json");
     check(
@@ -119,6 +130,7 @@ function summary(e: string, k: string) {
                 m.seed,
                 job.mode,
                 m.hidden.length ? m.hidden : undefined,
+                m.confirmationWrites,
               ),
             ) &&
           hash(load(run(e) + "/workload.json")) === m.workload &&
@@ -188,9 +200,8 @@ export function compare(e: string, selected?: string[]) {
       selected.every((k) => all.some((r) => r.candidateId === k)),
       "INVALID_SPEC",
     );
-  const noise = all.some(
-    (r) => r.reasons.includes("NOISY") && r.speed.pairs.length >= 6,
-  );
+  const calibration = reliability(all, m.version >= 3);
+  const noise = calibration.blocks;
   const rows = all
     .filter((r) => !selected || selected.includes(r.candidateId))
     .sort(
@@ -201,14 +212,23 @@ export function compare(e: string, selected?: string[]) {
         a.changes - b.changes ||
         a.candidateId.localeCompare(b.candidateId),
     );
-  const calibrated = all.some(
-    (r) => r.changes === 0 && r.speed?.pairs.length >= 6,
-  );
+  const calibrated = calibration.status !== "pending";
   const winner =
     calibrated && !noise && rows.find((r) => r.outcome === "confirmed");
   const decision = winner ? winner.candidateId : "keep";
+  const frontiers = tradeoffs(rows),
+    writeFloorChecks = floorChecks(rows);
+  const workloadProfile =
+    m.workloadProfile ??
+    (m.limits.minWriteRatio === 0.9 ? "balanced" : "custom");
   const comparison = {
-    version: 1,
+    version: 2,
+    workloadProfile,
+    minWriteRatio: m.limits.minWriteRatio,
+    confirmationWrites: m.confirmationWrites ?? 100,
+    calibration,
+    frontiers,
+    writeFloorChecks,
     experimentId: e,
     decision,
     noise,
@@ -243,6 +263,24 @@ export function compare(e: string, selected?: string[]) {
           decision +
           "**." +
           (noise ? " Noisy unchanged control. Repeat on a quiet host." : ""),
+        "",
+        "Workload profile **" +
+          workloadProfile +
+          "** requires at least " +
+          Number((m.limits.minWriteRatio * 100).toFixed(4)) +
+          "% of baseline writes. Confirmation uses " +
+          (m.confirmationWrites ?? 100) +
+          " measured batches per arm.",
+        "",
+        "Calibration **" +
+          calibration.status +
+          "**. A/A write guard " +
+          calibration.writeGuard +
+          "." +
+          (calibration.reasons.length
+            ? " " + calibration.reasons.join(". ") + "."
+            : "") +
+          (m.version < 3 ? " Historical decision rules retained." : ""),
         "",
         "Fixture " +
           m.fixture +
@@ -282,6 +320,7 @@ export function compare(e: string, selected?: string[]) {
         "",
         "Warm cache, serial pairs on one host. No global cache flush. Confirmation uses six pairs and extended runs use twelve. Intervals are descriptive. p95 below 100 samples is exploratory. Results cover these cases only. Writes use a single synchronous client. Check raw timings and plans before deployment. Index builds may block writes. Review locks, storage, rollback and deployment strategy separately.",
         "",
+        ...tradeoffMarkdown(frontiers, writeFloorChecks),
         "## Write variability",
         "",
         "Mean client milliseconds per transaction, baseline → candidate. Overhead includes BEGIN, COMMIT and client work outside both statements. AB and BA show throughput ratios by order. See writes.json for batch tails and phase breakdowns.",
@@ -347,6 +386,9 @@ export function compare(e: string, selected?: string[]) {
             : [],
         ),
         "## Reproduce",
+        "Set QUERYLAB_WRITE_BATCHES=" +
+          (m.confirmationWrites ?? 100) +
+          " before creating a new experiment.",
         "For a stopped lab use `node dist/cli.js lab recreate --experiment " +
           e +
           "` instead of the experiment creation command below. Replace EXP with the new ID. Stop the lab after testing.",
@@ -355,6 +397,8 @@ export function compare(e: string, selected?: string[]) {
           m.lab +
           " --workload mixed --seed " +
           m.seed +
+          " --profile " +
+          workloadProfile +
           " --limits " +
           dir +
           "/limits.json",

@@ -77,7 +77,29 @@ Each runs/EXP contains manifest, workload, expanded schedule, comparison and rep
 * Nearest-rank p95 is exploratory below 100 samples. Read speedup divides baseline weighted per-query mean by candidate mean. Write ratio divides candidate rows/s by baseline rows/s. Geometric means and 10,000 seeded resamples of whole pairs give descriptive 95% intervals. Six pairs offer limited precision. Default confirmation requires speedup lower bound above 1.05, write lower bound at least 0.90, at most two new indexes totaling 256 MiB, and no protected mean exceeding both 1.2 times baseline and baseline plus 2 ms. A/A is flagged for constraint violations, a clear drift beyond 5% or an interval high/low ratio above 1.10.
 * Proposal folders contain only forward and rollback SQL for the specified new indexes and any original and replacement reads. Check existing names, lock impact, capacity, deployment and recovery separately. Never apply trial SQL automatically.
 
+### Choose the write budget before testing
+
+Use `node dist/cli.js experiment create --lab LAB --profile read-heavy` or pass `workloadProfile` to `create_experiment`. The presets are policy choices for acceptable write loss. They leave the query mix, hardware and other default limits unchanged. Pick a floor based on the write capacity your application needs.
+
+| Workload profile | Minimum lower bound on write throughput relative to baseline |
+|---|---:|
+| write-heavy | 98% |
+| balanced (default) | 90% |
+| read-heavy | 80% |
+| analytics | 60% |
+| custom | Supply a full limits object with `--limits` or MCP `limits` |
+
+Use [the limits example](examples/limits.json) as a template. A named profile rejects conflicting limits. With no profile, a nondefault write floor selects custom. The hardware setting `QUERYLAB_PROFILE` remains independent.
+
+For longer confirmations set `$env:QUERYLAB_WRITE_BATCHES='500'` in PowerShell before creating a TLC experiment. The default is 100. Confirm and extended use the frozen length for both controls and changes. Smoke, scout and private evaluation schedules stay fixed. Longer runs use a larger set of disjoint rows, so compare candidates within one experiment. Recreate preserves the length. Older experiments support replay only.
+
+For new experiments, the full unchanged control's write interval must also fit inside 0.90–1.10 before a recommendation or confirmed export. This additional stability check is a heuristic independent of the chosen write floor. Pending or unstable calibration keeps the baseline. Older reports show the check as advisory and preserve their decisions.
+
+Comparison JSON includes `calibration`, `frontiers` and `writeFloorChecks`. Each mode has a separate frontier for read speed, write throughput and index bytes. Measured rejections remain visible. Hypothetical floor checks ignore other constraints and cannot authorize export.
+
 ### Diagnose write variability
+
+Run `npm run study:writes` from the repository with Docker and the TLC fixture prepared. See [the reference study](eval/WRITE-STUDY.md) for the protocol and interpretation.
 
 `compare` verifies raw timings, emits writes.json and reports per-statement means, throughput by pair order and the range across pairs. New trials split BEGIN and COMMIT times. For older traces only their combined overhead, including client work, can be recovered. PostgreSQL table counters include five warm-up batches. HOT counts updates that avoided new ordinary index entries. New-page updates move to another heap page. WAL bytes cover the cluster, including any background activity. These counters are diagnostic and sampled outside timing.
 

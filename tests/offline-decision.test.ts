@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  writeFileSync,
   appendFileSync,
   rmSync,
 } from "node:fs";
@@ -20,17 +21,48 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   cpSync("fixtures", join(cwd, "fixtures"), { recursive: true });
   copyFileSync("tests/simulated-postgres.mjs", join(cwd, "dist/postgres.js"));
   const cli = join(cwd, "dist/cli.js");
+  const env = {
+    ...process.env,
+    QUERYLAB_WRITE_BATCHES: "100",
+    SIMULATE_WRITE_DRIFT: "0",
+  };
   const run = (...args: string[]) =>
     JSON.parse(
-      execFileSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" }),
+      execFileSync(process.execPath, [cli, ...args], {
+        cwd,
+        env,
+        stdio: "pipe",
+        encoding: "utf8",
+      }),
     );
   run("lab", "create", "--fixture", "tlc-2024-01", "--name", "simulation");
-  const { experimentId: e } = run(
-    "experiment",
-    "create",
-    "--lab",
-    "simulation",
+  const create = (...args: string[]) =>
+    run("experiment", "create", "--lab", "simulation", ...args);
+  const balanced = create();
+  expect(balanced.workloadProfile).toBe("balanced");
+  expect(balanced.limits.minWriteRatio).toBe(0.9);
+  let e = balanced.experimentId;
+  for (const [name, ratio] of Object.entries({
+    "write-heavy": 0.98,
+    "read-heavy": 0.8,
+    analytics: 0.6,
+  })) {
+    const r = create("--profile", name);
+    expect(r.limits.minWriteRatio).toBe(ratio);
+    expect(r.workloadProfile).toBe(name);
+  }
+  const customFile = join(cwd, "limits.json");
+  writeFileSync(
+    customFile,
+    JSON.stringify({ ...balanced.limits, minWriteRatio: 0.83 }),
   );
+  expect(
+    create("--profile", "custom", "--limits", customFile).limits.minWriteRatio,
+  ).toBe(0.83);
+  expect(() => create("--profile", "custom")).toThrow();
+  expect(() =>
+    create("--profile", "read-heavy", "--limits", customFile),
+  ).toThrow();
   const submit = (file: string) =>
     run(
       "candidate",
@@ -47,8 +79,22 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   expect(good.outcome).toBe("confirmed");
   expect(compare().decision).toBe("keep");
   expect(submit("empty").outcome).toBe("inconclusive");
-  expect(submit("cover").outcome).toBe("rejected");
-  expect(compare().decision).toBe(good.candidateId);
+  const rejected = submit("cover");
+  expect(rejected.outcome).toBe("rejected");
+  const comparison = compare();
+  expect(comparison.decision).toBe(good.candidateId);
+  expect(comparison.calibration.status).toBe("stable");
+  expect(comparison.frontiers[0].frontier.map((p: any) => p.id)).toEqual([
+    "keep",
+    good.candidateId,
+  ]);
+  expect(comparison.frontiers[0].dominated).toEqual([
+    { id: rejected.candidateId, by: [good.candidateId] },
+  ]);
+  expect(
+    comparison.writeFloorChecks.find((r: any) => r.id === good.candidateId)
+      .clears,
+  ).toHaveLength(4);
   const out = run("export", "--experiment", e, "--candidate", good.candidateId);
   expect(out.status).toBe("confirmed");
   const read = (f: string) => readFileSync(join(cwd, f), "utf8");
@@ -78,4 +124,18 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   );
   expect(damaged.status).toBe(1);
   expect(damaged.stderr).toContain("SOURCE_MISMATCH");
+  env.QUERYLAB_WRITE_BATCHES = "500";
+  e = create("--profile", "read-heavy").experimentId;
+  env.QUERYLAB_WRITE_BATCHES = "100";
+  const win = submit("candidate");
+  expect(win.outcome).toBe("confirmed");
+  env.SIMULATE_WRITE_DRIFT = "1";
+  submit("empty");
+  const noisy = compare();
+  expect(noisy.confirmationWrites).toBe(500);
+  expect(noisy.calibration.status).toBe("unstable");
+  expect(noisy.decision).toBe("keep");
+  expect(
+    run("export", "--experiment", e, "--candidate", win.candidateId).status,
+  ).toBe("UNCONFIRMED");
 }, 120000);

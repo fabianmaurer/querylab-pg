@@ -11,7 +11,12 @@ import {
   save,
 } from "./core.js";
 import { workload } from "./workload.js";
-import { defaults, limitsSchema, modeSchema } from "./stats.js";
+import {
+  profileSchema,
+  writeFloors,
+  limitsSchema,
+  modeSchema,
+} from "./stats.js";
 import {
   alive,
   execute,
@@ -44,7 +49,12 @@ export const schemas = {
   create_experiment: z.strictObject({
     labId,
     workloadId: z.literal("mixed"),
-    limits: limitsSchema.default(defaults),
+    workloadProfile: profileSchema
+      .optional()
+      .describe(
+        "Write floor preset. Custom requires limits. Default balanced.",
+      ),
+    limits: limitsSchema.optional(),
     seed: z.number().int().min(0).max(4294967295).default(42),
   }),
   submit_candidate: z.strictObject({
@@ -70,11 +80,13 @@ export const descriptions: Record<Operation, string> = {
   inspect_lab: "Inspect the fixture, catalog and operator limits",
   inspect_workload:
     "Inspect SQL and cases. Supply experiment and candidate IDs for first-pair diagnostics",
-  create_experiment: "Freeze a mixed workload and budget",
+  create_experiment:
+    "Freeze a mixed workload and budget. Choose a workloadProfile from inspect_lab writeFloors or supply custom limits.",
   submit_candidate: "Queue a physical comparison on disposable clones",
   get_job: "Poll persisted progress and result",
   cancel_job: "Request cancellation and poll until cleanup finishes",
-  compare_candidates: "Rank alternatives including keeping the baseline",
+  compare_candidates:
+    "Rank alternatives including keeping the baseline and inspect calibration, write floors and trade-off frontiers",
   export_proposal: "Write review-only SQL files locally",
   read_page: "Continue reading a large JSON response",
 };
@@ -176,6 +188,7 @@ export async function call(
           ]),
         ),
         cap,
+        writeFloors,
         resources: resources(l.profile),
         expires: l.created + 86400000,
       };
@@ -219,7 +232,9 @@ export async function call(
       };
     }
     case "create_experiment":
-      return locked(lab, async () => experiment(lab, a.seed, a.limits));
+      return locked(lab, async () =>
+        experiment(lab, a.seed, a.limits, undefined, [], a.workloadProfile),
+      );
     case "get_job":
       return job;
     case "cancel_job":

@@ -5,10 +5,12 @@ import { checks, query } from "./checks.js";
 import { clone, using, type Lab } from "./postgres.js";
 import { stats, mean, type Metrics, type schedule } from "./stats.js";
 const now = () => performance.now();
-export async function ids(l: Lab) {
+export async function ids(l: Lab, count = 100) {
   return using(l, "base", async (c) =>
     (
-      await c.query("SELECT id FROM bench.trips ORDER BY id LIMIT 21000")
+      await c.query("SELECT id FROM bench.trips ORDER BY id LIMIT $1", [
+        200 * (5 + Math.max(count, 100)),
+      ])
     ).rows.map((r) => r.id as string),
   );
 }
