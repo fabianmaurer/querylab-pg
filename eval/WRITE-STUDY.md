@@ -28,4 +28,17 @@ COMMIT accounts for roughly half the transaction. Most extra time with the index
 
 With the TLC fixture prepared, run `npm run study:writes`. Reference resources are two CPUs and 3 GiB. Seed 42 alternates AB/BA and rotates treatment order. The script runs 48 clones serially without flushing host caches. Each clone copies the first 50,500 sorted IDs and updates the next 50,500 in disjoint groups of 100 each. One client commits synchronously. Local evidence lives under `runs/writes-77dddf67bdfd17106e2d0d40692adad1` in protocol.json, trials.ndjson, individual traces and summary.json.
 
-For a scored follow-up, freeze the workload budget in advance and use 500 batches for both full A/A and candidate confirmation. Keep 100 as the default for comparability with the original protocol.
+## Scored reference replication
+
+On 14 December 2026, experiment `71d29220ad8736fccb74d82e37bde3ec` confirmed the pickup-zone index under the balanced budget. We fixed the candidate, six control pairs, twelve extended pairs and 500 batches per arm before measurement. All 36 arms completed 50,500 inserts and 50,500 updates including warm-up. The unchanged control measured 1.003× reads and 1.036 writes [1.005, 1.078], inside the 0.90–1.10 write stability band.
+
+| Reference run | Read speedup | Write throughput ratio | Balanced decision |
+|---|---|---|---|
+| Original 100 batches | 1.747× | 0.849 [0.801, 0.893] | Keep baseline |
+| New 500 batches | 1.741× [1.736, 1.748] | 0.928 [0.905, 0.950] | Confirm index |
+
+The index added 19.66 MiB. The lower write bound cleared 90% by 0.47 percentage points. Two of twelve pairs fell below 90%. The intervals are descriptive. The control favored B slightly, and this single-client run gives limited assurance for a production write budget.
+
+Both experiments used the same host, image, two CPUs, 3 GiB, mixed workload, seed 42, read schedules, candidate specs and limits. The longer probe uses 101,000 IDs instead of 21,000 and changes the update range. Timing and rows both varied between runs. Keep 100 as the default for comparability.
+
+Replay in the original workspace with `node dist/cli.js compare --experiment 71d29220ad8736fccb74d82e37bde3ec`. Offline replay reproduced comparison.json byte for byte. The local proposal for `4bf9b027c8c94e1aea6457f0498d05ab` includes forward and rollback SQL for review only.

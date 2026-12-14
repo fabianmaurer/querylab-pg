@@ -39,7 +39,7 @@ On Unix use `.venv/bin/python`. QUERYLAB_PYTHON can select another isolated inte
 
 ## Run a smaller development campaign
 
-The [December follow-up](eval/FOLLOW-UP.md) compares both profiles. The pickup-zone index improved reads on both, but failed the reference write budget. Keep the baseline under these constraints.
+The [December follow-up](eval/FOLLOW-UP.md) compares both hardware profiles. The pickup-zone index failed the original 100-batch reference write budget. A [scored 500-batch replication](eval/WRITE-STUDY.md#scored-reference-replication) narrowly passed the same balanced budget. Both results apply to the measured schedules.
 
 After preparing the TLC cache, start Docker and run `npm run explore` from the repository. This single-process campaign creates a temporary lab, uses one working clone at a time, and removes its own container on completion or cancellation. It leaves the Docker service under operator control. The Node process runs at below-normal priority. The campaign checks for 2 GiB available host memory before import and requests cancellation if memory drops below 1 GiB during trials. Docker Desktop, WSL and host caches can consume additional memory outside the database limit. Avoid competing workloads when drawing conclusions.
 
