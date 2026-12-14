@@ -29,6 +29,7 @@ const config = z.strictObject({
   client: z.string().min(1),
   systemPrompt: z.string().min(1),
   scorerCommit: z.string().regex(/^[a-f0-9]{40}$/),
+  pilotReferences: z.enum(["original", "compact"]).optional(),
   tokenLimit: z.number().int().positive().nullable(),
   deviations: z.array(z.string()),
   seed: z.number().int(),
@@ -67,6 +68,11 @@ async function prepare(dir: string, v: any) {
   const cfg = fake
     ? { seed: 42, deviations: ["Simulated sessions only"], tokenLimit: null }
     : config.parse(load(v.config));
+  const compact = "pilotReferences" in cfg && cfg.pilotReferences === "compact";
+  check(
+    stage === "pilot" || !("pilotReferences" in cfg),
+    "INVALID_SPEC pilot only",
+  );
   const labs: any = {},
     secret = process.env.QUERYLAB_SECRET;
   let hidden: any[] = [];
@@ -130,6 +136,11 @@ async function prepare(dir: string, v: any) {
   };
   const prereg = {
     protocol,
+    ...(stage === "pilot" && {
+      references: Object.fromEntries(
+        tasks.map((t) => [t.id, compact ? compactReference(t) : reference(t)]),
+      ),
+    }),
     version: 1,
     stage,
     cfg,
@@ -242,11 +253,25 @@ function reference(t: Task): Candidate {
       return empty;
   }
 }
-function generated(t: Task, s: Session, pilot: boolean) {
+function compactReference(t: Task): Candidate {
+  const original = reference(t);
+  if (!original.indexes.length) return original;
+  const index = original.indexes[0];
+  return {
+    indexes: [{ ...index, keys: [index.keys[0]], include: [] }],
+    rewrites: original.rewrites,
+  };
+}
+function generated(
+  t: Task,
+  s: Session,
+  pilot: boolean,
+  frozenReference?: Candidate,
+) {
   const change =
     (pilot ? s.arm === "reference" : t.id !== "T6") && t.id !== "T6";
   const submission = {
-    candidate: change ? reference(t) : empty,
+    candidate: change ? (frozenReference ?? reference(t)) : empty,
     decision: change ? "change" : "keep",
     confidence: 0.5,
     evidence: ["operator fixture"],
@@ -338,7 +363,7 @@ async function judge(dir: string, p: any, s: Session) {
   const submissionFile = dir + "/submissions/" + s.session + ".json";
   const a =
     pilot || (p.stage === "fake" && !existsSync(submissionFile))
-      ? generated(t, s, pilot)
+      ? generated(t, s, pilot, p.references?.[t.id])
       : frozen(submissionFile);
   let reason = a.invalid || a.meta?.failure,
     trial: any,

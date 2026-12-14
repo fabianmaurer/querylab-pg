@@ -24,6 +24,8 @@ node dist/cli.js eval report --dir campaign-pilot
 
 The pilot runs unchanged and reference submissions on fresh clones. Budget substantial time for 16 confirmations. Use --session ID for one and resume with the same command. Check report.json for feasibility. Revise or treat tasks without demonstrated improvements as exploratory before preregistration. T6 and T8 are separate controls. T6b is optional and excluded from the standard matrix.
 
+The optional pilot configuration field `"pilotReferences": "compact"` tests a single pickup-zone index for T1, T2 and T4, a payment index with the range rewrite for T3, and a destination index for T5 and T7. T6 and T8 stay unchanged. Omitting the field uses the original references. New pilot freezes store the exact candidates privately alongside the hidden schedule. The judge uses 100 measured batches per arm regardless of the interactive experiment setting. Omit the pilot-only field for smoke and main.
+
 ## Authorized manual study
 
 Prepare a new directory using the pilot command with --stage smoke or --stage main, plus --pilot campaign-pilot/report.json. Smoke uses nine sessions on T1, T4 and T8. Complete smoke before main and pass --smoke campaign-smoke/report.json to the main freeze. Main uses 72 sessions in seeded order. Do not mix these results. Freeze includes hashes and the secret-derived schedule. Hidden zones come from four pickup and destination count strata. Dates, missing windows, payments, ties and retained IDs supplement the public and tiny boundary cases. Release hidden material only after the study, then rotate it.
