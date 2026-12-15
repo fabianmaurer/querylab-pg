@@ -24,7 +24,9 @@ export async function serve(scope: string) {
               args,
               scope,
               true,
-              op === "validate_candidate" ? extra.signal : undefined,
+              op === "validate_candidate" || op === "get_job"
+                ? extra.signal
+                : undefined,
             ),
             scope,
           );
@@ -37,20 +39,36 @@ export async function serve(scope: string) {
               structuredContent: result,
             };
           }
-          const next = result.pageId
-            ? "read_page"
-            : op === "submit_candidate" || op === "cancel_job"
-              ? "get_job"
-              : op === "create_experiment"
-                ? "submit_candidate"
-                : op === "compare_candidates"
-                  ? "export_proposal"
-                  : "compare_candidates";
+          let text = op + " completed.";
+          if (result.pageId) text = "Continue with read_page.";
+          else if (result.jobId) {
+            text =
+              result.state === "complete"
+                ? "Trial complete (" +
+                  result.outcome +
+                  "). Check the experiment decision with compare_candidates compact=true."
+                : ["failed", "cancelled", "interrupted"].includes(result.state)
+                  ? "Job " +
+                    result.state +
+                    ". Review the error before retrying."
+                  : "Job " +
+                    result.state +
+                    ". Use get_job with waitMs=45000 and compact=true.";
+          } else if (op === "compare_candidates") {
+            text =
+              result.decision === "keep"
+                ? "Keep the baseline. " +
+                  (result.reason ?? "Check calibration and trial outcomes.")
+                : "Review candidate " +
+                  result.decision +
+                  ". Use export_proposal for review SQL.";
+          } else if (op === "export_proposal")
+            text = "Review only. Status " + result.status + ".";
           return {
             content: [
               {
                 type: "text" as const,
-                text: op + " completed. Suggested operation " + next,
+                text,
               },
             ],
             structuredContent: result,

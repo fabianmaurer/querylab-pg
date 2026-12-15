@@ -46,3 +46,11 @@ node dist/cli.js eval report --dir CAMPAIGN
 Incomplete sessions remain pending until ingested. Reports retain failures and show utility, capped time, measured costs and coverage. Primary C minus A and interface C minus B each require at least 15 percentage points more successes or at least 25% less restricted time with no drop in success, and no increase in incorrect accepted outputs. Review controls and uncertainty before drawing conclusions. Bootstrap resamples tasks with all repetitions and arms. Six optimization tasks provide case-study evidence only. See REPORT.md.
 
 See the [Postgres MCP Pro comparison](POSTGRES-MCP-PRO.md) for the frozen three-arm run, observed tool use and token accounting.
+
+### Subscription smoke budgets
+
+The local smoke runner requires explicit positive integer values for `QUERYLAB_SESSION_TOKENS` and `QUERYLAB_CAMPAIGN_TOKENS`. Counts include cached inputs, uncached inputs and outputs. They are separate from subscription charges. Use identical limits across arms. New prompts and budget settings require a fresh freeze. Keep previous campaign directories intact.
+
+The runner checks that the remaining campaign allowance covers a full session before launching it. It pauses further launches on a session overrun, missing usage or an interrupted reservation. The scorer records over-budget sessions as failures. Codex exec reports usage at turn completion, so one active turn can overshoot either allowance. The wall timer still applies.
+
+With both values set, `node scripts/smoke/run.mjs --budget-review --postgres-pro` simulates admission against saved comparison audits without launching agents or Docker. This estimates where the runner would pause under historical usage. Live runs still require separate authorization.

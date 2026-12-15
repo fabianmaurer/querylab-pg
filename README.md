@@ -134,6 +134,19 @@ try {
 
 Adapt [the client config](examples/mcp.json) to absolute paths. Start the server against an existing lab. Only that lab is available. The tool names are inspect_lab, inspect_workload, validate_candidate, create_experiment, submit_candidate, get_job, cancel_job, compare_candidates and export_proposal. Use read_page to concatenate jsonFragment values until no pageId remains. CLI accepts the same names with --file INPUT.json. MCP validation returns directly. Benchmark submissions run asynchronously. Poll with get_job or `node dist/cli.js job get --job JOB`. Cancel with `node dist/cli.js job cancel --job JOB`. Acknowledgement precedes terminal cleanup. Successful smoke and scout submissions deduplicate within an experiment. Confirmation always creates a fresh trial.
 
+### Waiting and reviewing a decision
+
+After MCP submission, call `get_job` with `{"jobId":"…","waitMs":45000,"compact":true}`. Choose a wait shorter than your client timeout. The default is immediate, with an upper limit of 300,000 ms. Repeat only if the job is still active. A timeout returns the latest progress. Disconnecting a wait does not request cancellation. Use `cancel_job` to stop the job.
+
+When the job completes, call `compare_candidates` with `{"experimentId":"…","compact":true}`. The equivalent CLI commands are
+
+~~~sh
+node dist/cli.js job get --job JOB --wait-ms 45000 --compact
+node dist/cli.js compare --experiment EXP --compact
+~~~
+
+Read the experiment's `decision` and `reason` first. A candidate can pass a trial while the experiment still says `keep` because the unchanged control is missing or unstable. For a missing control on the full fixture, submit `{"indexes":[],"rewrites":{}}` in confirm mode in the same experiment. Single-pair estimates have no interval in the compact view. For diagnostics, omit `compact` and use the full comparison. Filtering with `candidateIds` restricts the choice to that subset. Check the unfiltered decision before export.
+
 ## Operations and troubleshooting
 
 Only local Unix sockets or Docker Desktop named pipes are supported. Each container publishes an ephemeral loopback port and uses generated credentials, no host mounts, no Docker socket and no inherited application database target. Controller, read and fixed write roles are separate. Treat anyone with Docker access as an administrator. Keep .querylab private. Never expose the server as a network service or share the private state directory. Review artifacts for workload details before sharing.

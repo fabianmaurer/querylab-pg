@@ -75,14 +75,31 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
       resolve("examples/" + file + ".json"),
     );
   const compare = () => run("compare", "--experiment", e);
+  const compact = () => run("compare", "--experiment", e, "--compact");
   const good = submit("candidate");
   expect(good.outcome).toBe("confirmed");
   expect(compare().decision).toBe("keep");
+  expect(compact()).toMatchObject({
+    decision: "keep",
+    calibration: "pending",
+    reason: "Full A/A calibration pending",
+    nextStep: expect.stringContaining("unchanged candidate"),
+  });
   expect(submit("empty").outcome).toBe("inconclusive");
   const rejected = submit("cover");
   expect(rejected.outcome).toBe("rejected");
   const comparison = compare();
   expect(comparison.decision).toBe(good.candidateId);
+  const brief = compact();
+  expect(brief.decision).toBe(good.candidateId);
+  expect(brief.candidates[0].writeRatio.low).toBe(
+    comparison.alternatives[1].write.low,
+  );
+  expect(brief.candidates[0].writeRatio.pairs).toBeUndefined();
+  expect(
+    brief.candidates.find((r: any) => r.candidateId === rejected.candidateId)
+      .reasons,
+  ).toContain("write throughput");
   expect(comparison.calibration.status).toBe("stable");
   expect(comparison.frontiers[0].frontier.map((p: any) => p.id)).toEqual([
     "keep",
@@ -124,6 +141,7 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   );
   expect(damaged.status).toBe(1);
   expect(damaged.stderr).toContain("SOURCE_MISMATCH");
+  expect(compact).toThrow();
   env.QUERYLAB_WRITE_BATCHES = "500";
   e = create("--profile", "read-heavy").experimentId;
   env.QUERYLAB_WRITE_BATCHES = "100";
@@ -135,6 +153,10 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   expect(noisy.confirmationWrites).toBe(500);
   expect(noisy.calibration.status).toBe("unstable");
   expect(noisy.decision).toBe("keep");
+  expect(compact()).toMatchObject({
+    decision: "keep",
+    calibration: "unstable",
+  });
   expect(
     run("export", "--experiment", e, "--candidate", win.candidateId).status,
   ).toBe("UNCONFIRMED");

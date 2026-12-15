@@ -25,6 +25,11 @@ export interface Job {
     | "cancelled"
     | "interrupted";
   elapsedMs?: number;
+  mode?: import("./stats.js").Mode;
+  pair?: number;
+  pairs?: number;
+  arm?: string;
+  remaining?: number;
   outcome?: Outcome;
   error?: string;
   artifact?: string;
@@ -55,11 +60,20 @@ type Outputs = {
   export_proposal: ReturnType<typeof import("./report.js").proposal>;
   read_page: { jsonFragment: string; pageId?: string };
 };
-export function call<K extends Operation>(
+type Summary = ReturnType<typeof import("./decision.js").decisionSummary>;
+export function call<K extends Operation, const I extends Input<K> = Input<K>>(
   op: K,
-  input: Input<K>,
+  input: I,
   signal?: AbortSignal,
-): Promise<Outputs[K]> {
+): Promise<
+  K extends "compare_candidates"
+    ? I extends { compact: true }
+      ? Summary
+      : true extends I["compact" & keyof I]
+        ? Summary | Outputs[K]
+        : Outputs[K]
+    : Outputs[K]
+> {
   return dispatch(op, input, undefined, false, signal);
 }
 export { candidateSchema, indexSchema, type Candidate } from "./core.js";

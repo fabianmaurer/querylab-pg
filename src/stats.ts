@@ -16,6 +16,7 @@ export const profileSchema = z.enum([
 ]);
 export type WorkloadProfile = z.infer<typeof profileSchema>;
 export const calibrationBand = Object.freeze({ low: 0.9, high: 1.1 });
+export const speedupFloor = 1.05;
 export function writeLength() {
   const value = process.env.QUERYLAB_WRITE_BATCHES ?? "100";
   check(
@@ -181,7 +182,9 @@ export function score(
       ? "rejected"
       : pairs.length < 6
         ? "provisional"
-        : changes && speed.low > 1.05 && write.low >= limits.minWriteRatio
+        : changes &&
+            speed.low > speedupFloor &&
+            write.low >= limits.minWriteRatio
           ? "confirmed"
           : "inconclusive";
   if (noisy) reasons.push("NOISY");

@@ -24,6 +24,8 @@ async function main() {
           .map((k) => [k, { type: "string" }]),
       ),
       json: { type: "boolean" },
+      compact: { type: "boolean" },
+      "wait-ms": { type: "string" },
       indexed: { type: "boolean" },
     } as any,
   }) as any;
@@ -83,13 +85,18 @@ async function main() {
         mode: v.mode,
       });
     case "job get":
-      return call("get_job", { jobId });
+      return call("get_job", {
+        jobId,
+        compact: v.compact,
+        waitMs: Number(v["wait-ms"] ?? 0),
+      });
     case "job cancel":
       return call("cancel_job", { jobId });
     case "compare":
       return call("compare_candidates", {
         experimentId,
         candidateIds: candidateId?.split(","),
+        compact: v.compact,
       });
     case "export":
       return call("export_proposal", { experimentId, candidateId });

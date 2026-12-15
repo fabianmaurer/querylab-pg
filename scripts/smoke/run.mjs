@@ -24,6 +24,57 @@ const original = "campaign-smoke-compact",
         ? original + "-recovery"
         : original,
   pilot = "campaign-recalibration/report.json";
+// Codex exec reports usage at turn completion. Reserve before every launch
+// and refuse another turn when the previous charge cannot be established.
+function limit(name) {
+  const value = Number(process.env[name]);
+  check(Number.isSafeInteger(value) && value > 0, "Set a positive " + name);
+  return value;
+}
+const sessionTokens = limit("QUERYLAB_SESSION_TOKENS");
+const campaignTokens = limit("QUERYLAB_CAMPAIGN_TOKENS");
+check(
+  campaignTokens >= sessionTokens,
+  "Campaign budget cannot fund one session",
+);
+function checkBudget(sessions) {
+  let spent = 0;
+  for (const { session } of sessions) {
+    const folder = dir + "/operator/" + session;
+    const audit = folder + "/audit.json";
+    if (!existsSync(audit) && !existsSync(folder + "/reserved.json")) continue;
+    check(
+      existsSync(audit),
+      "Interrupted turn with unknown usage. Review before resuming.",
+    );
+    const { tokens } = load(audit);
+    check(
+      Number.isSafeInteger(tokens) && tokens >= 0,
+      "Missing usage. Pause campaign.",
+    );
+    spent += tokens;
+    check(
+      tokens <= sessionTokens,
+      "Session token limit exceeded. Pausing further launches.",
+    );
+  }
+  check(
+    spent + sessionTokens <= campaignTokens,
+    "Insufficient remaining campaign tokens for another session.",
+  );
+  return spent;
+}
+// Exercise the launch gate against saved usage without starting Docker or Codex.
+if (process.argv[2] === "--budget-review") {
+  const { sessions } = load(dir + "/freeze.json").data;
+  for (let i = 0; i < sessions.length; i++) {
+    const spent = checkBudget(sessions.slice(0, i));
+    const { task, arm, session } = sessions[i];
+    console.log("Would allow", task, arm, "after", spent, "tokens");
+    if (!existsSync(dir + "/operator/" + session + "/audit.json")) break;
+  }
+  process.exit(0);
+}
 const text = (cmd, args) =>
   execFileSync(cmd, args, {
     encoding: "utf8",
@@ -35,12 +86,12 @@ const common =
 const clients =
   'The workspace shell is Alpine Linux. Use sh heredocs for editing, python3 with psycopg2, node with require("pg"), psql -X and pgbench. Environment defaults connect to the disposable reader database. Do not print credentials. neutral accepts one quoted JSON request, e.g. neutral \'{"op":"reset"}\' or neutral \'{"op":"batch"}\' or neutral \'{"op":"index","index":INDEX_SPEC}\'. No connect call needed. Reset removes trial changes. Keep your scripts in /work. The elapsed time in shell output includes model time.';
 const extra =
-  "QueryLab uses a separate fresh matching lab. Use the supplied labId, mixed workload and task limits. The public mixed speed metric may differ from the task target. Compare results through compare_candidates. Submission format is always solution.json and evidence.md, independent of proposal export.";
+  "QueryLab uses a separate fresh matching lab. Use the supplied labId, mixed workload and task limits. The public mixed speed metric may differ from the task target. Start with compare_candidates compact=true. A scout is exploratory. Check the experiment decision separately from the candidate outcome. Submission format is always solution.json and evidence.md, independent of proposal export.";
 const launch = {
   D: "You have the postgres_pro MCP server on a separate matching read-only clone loaded with one block of public queries. Use execute_sql, explain_query (use trips as the hypothetical table name), analyze_query_indexes and analyze_workload_indexes with method dta, get_top_queries or analyze_db_health. Use concrete public parameter values in SQL. Plans estimate costs. Test physical changes with neutral. No external LLM keys or network access.",
   A: "",
   B: "Use querylab OPERATION --file input.json with JSON arguments. querylab --help lists schemas. submit_candidate waits for completion.",
-  C: "Use the querylab MCP tools. submit_candidate returns a job for polling.",
+  C: "Use the querylab MCP tools. After submit_candidate use get_job with waitMs=120000 and compact=true. Repeat only if still active.",
 };
 const ref = "smoke-grade-plain",
   idx = "smoke-grade-indexed";
@@ -67,7 +118,7 @@ const config = {
   client,
   systemPrompt: common,
   scorerCommit: commit,
-  tokenLimit: null,
+  tokenLimit: sessionTokens,
   seed: 42,
   ...(comparison ? { postgresPro: true } : {}),
   ...(controlOnly ? { controlOnly: true } : { smokeFirstTask: "T2" }),
@@ -97,7 +148,9 @@ const config = {
       image +
       " accessed by workspace MCP shell in every arm. " +
       (comparison ? "" : "B uses the scoped JSON operation CLI. ") +
-      "Time cap only. Token telemetry includes cache hits.",
+      "Session token limit scored after completion including cache hits. Campaign launch budget " +
+      campaignTokens +
+      " tokens. A final turn can overshoot.",
   ],
 };
 const fingerprint = hash({ common, clients, extra, launch, guide, config });
@@ -279,6 +332,7 @@ async function session(p, s) {
     bundle = dir + "/bundles/" + s.session;
   if (existsSync(dir + "/submissions/" + s.session + ".json")) return;
   if (!existsSync(folder + "/audit.json")) {
+    checkBudget(p.sessions);
     console.log("Preload", s.task, s.arm);
     const files = Object.fromEntries(
       readdirSync(bundle).map((f) => [f, read(bundle + "/" + f)]),
@@ -312,6 +366,11 @@ async function session(p, s) {
           digest: hash(files),
         });
         console.log("Start", s.task, s.arm, new Date().toISOString());
+        writeFileSync(
+          folder + "/reserved.json",
+          JSON.stringify({ sessionTokens }),
+          { flag: "wx", mode: 0o600 },
+        );
         await measure(s, engine, folder, ctx);
       });
     await withLab(lab, false, async (l) => {

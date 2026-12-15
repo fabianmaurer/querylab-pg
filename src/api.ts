@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
+import { decisionSummary } from "./decision.js";
 import { existsSync, readdirSync } from "node:fs";
 import {
   candidateSchema,
@@ -66,11 +68,32 @@ export const schemas = {
     ),
     mode: modeSchema,
   }),
-  get_job: z.strictObject({ jobId }),
+  get_job: z.strictObject({
+    jobId,
+    waitMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(300000)
+      .optional()
+      .describe(
+        "Return at completion or after this many milliseconds. Default 0. Use 45000 for a 60s client timeout.",
+      ),
+    compact: z
+      .boolean()
+      .optional()
+      .describe("Omit phase history and internal metadata."),
+  }),
   cancel_job: z.strictObject({ jobId }),
   compare_candidates: z.strictObject({
     experimentId,
     candidateIds: z.array(candidateId).min(1).max(32).optional(),
+    compact: z
+      .boolean()
+      .optional()
+      .describe(
+        "Return decision, reasons, estimates and bounds without raw samples or diagnostics.",
+      ),
   }),
   export_proposal: z.strictObject({ experimentId, candidateId }),
   read_page: z.strictObject({
@@ -87,10 +110,11 @@ export const descriptions: Record<Operation, string> = {
   create_experiment:
     "Freeze a mixed workload and budget. Choose a workloadProfile from inspect_lab writeFloors or supply custom limits.",
   submit_candidate: "Queue a physical comparison on disposable clones",
-  get_job: "Poll persisted progress and result",
+  get_job:
+    "Wait for a job with waitMs and compact=true. A wait timeout returns current progress. Only cancel_job stops work.",
   cancel_job: "Request cancellation and poll until cleanup finishes",
   compare_candidates:
-    "Rank alternatives including keeping the baseline and inspect calibration, write floors and trade-off frontiers",
+    "Use compact=true first for the calibrated decision and thresholds. Omit compact for full diagnostics.",
   export_proposal: "Write review-only SQL files locally",
   read_page: "Continue reading a large JSON response",
 };
@@ -115,13 +139,12 @@ export function safe(e: any) {
     ? code
     : "INVALID_SPEC";
 }
+const terminal = (state: string) =>
+  ["complete", "failed", "cancelled", "interrupted"].includes(state);
 export function status(j: string) {
   const f = jobPath(j),
     job = load(f);
-  if (
-    !["complete", "failed", "cancelled", "interrupted"].includes(job.state) &&
-    !alive(job.pid)
-  ) {
+  if (!terminal(job.state) && !alive(job.pid)) {
     Object.assign(job, {
       state: "interrupted",
       error: "INTERRUPTED",
@@ -138,9 +161,7 @@ export function status(j: string) {
       outcome: "failed",
       reasons: ["INTERRUPTED"],
     });
-  job.elapsedMs = ["complete", "failed", "cancelled", "interrupted"].includes(
-    job.state,
-  )
+  job.elapsedMs = terminal(job.state)
     ? job.elapsedMs
     : Date.now() - job.started;
   return job;
@@ -243,13 +264,49 @@ export async function call(
       return locked(lab, async () =>
         experiment(lab, a.seed, a.limits, undefined, [], a.workloadProfile),
       );
-    case "get_job":
-      return job;
+    case "get_job": {
+      const deadline = performance.now() + (a.waitMs ?? 0);
+      let current = job;
+      while (!terminal(current.state)) {
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) break;
+        await delay(Math.min(250, remaining), undefined, { signal });
+        current = status(a.jobId);
+      }
+      if (!a.compact) return current;
+      const {
+        jobId,
+        experimentId,
+        candidateId,
+        mode,
+        state,
+        pair,
+        pairs,
+        arm,
+        elapsedMs,
+        outcome,
+        error,
+        artifact,
+        remaining,
+      } = current;
+      return {
+        jobId,
+        experimentId,
+        candidateId,
+        mode,
+        state,
+        pair,
+        pairs,
+        arm,
+        elapsedMs,
+        outcome,
+        error,
+        artifact,
+        remaining,
+      };
+    }
     case "cancel_job":
-      if (
-        !["complete", "failed", "cancelled", "interrupted"].includes(job.state)
-      )
-        save(jobPath(a.jobId) + ".cancel", "1");
+      if (!terminal(job.state)) save(jobPath(a.jobId) + ".cancel", "1");
       return {
         ...status(a.jobId),
         cancelRequested: existsSync(jobPath(a.jobId) + ".cancel"),
@@ -277,7 +334,10 @@ export async function call(
       return result;
     }
     case "compare_candidates":
-      return locked(lab, async () => compare(e, a.candidateIds));
+      return locked(lab, async () => {
+        const report = compare(e, a.candidateIds);
+        return a.compact ? decisionSummary(report, !!a.candidateIds) : report;
+      });
     case "export_proposal":
       return locked(lab, async () => proposal(e, a.candidateId));
   }

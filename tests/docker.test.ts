@@ -47,11 +47,11 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
     return r.structuredContent as any;
   }
   async function wait(jobId: string) {
-    for (let i = 0; i < 500; i++) {
-      let j = await ok("get_job", { jobId });
+    for (let i = 0; i < 2; i++) {
+      let j = await ok("get_job", { jobId, waitMs: 25000, compact: true });
+      expect(j.history).toBeUndefined();
       if (["complete", "failed", "cancelled", "interrupted"].includes(j.state))
         return j;
-      await delay(100);
     }
     throw Error("poll timeout");
   }
@@ -179,6 +179,12 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
     const bad = await enqueue(example("wrong"));
     expect((await wait(bad.jobId)).error).toMatch(/CASE_MISMATCH edge/);
     const cancel = await enqueue(example("both"));
+    const active = await ok("get_job", {
+      jobId: cancel.jobId,
+      waitMs: 1,
+      compact: true,
+    });
+    expect(active.state).toMatch(/queued|preparing|validating|measuring/);
     expect(
       (await send("validate_candidate", { labId, candidate: item }))
         .structuredContent,
@@ -189,8 +195,9 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
       { cwd, encoding: "utf8" },
     );
     expect(busy.stderr).toMatch(/LAB_BUSY/);
+    const waiting = wait(cancel.jobId);
     await ok("cancel_job", { jobId: cancel.jobId });
-    expect((await wait(cancel.jobId)).state).toBe("cancelled");
+    expect((await waiting).state).toBe("cancelled");
     expect((await wait((await enqueue(example("both"))).jobId)).state).toBe(
       "complete",
     );
@@ -223,6 +230,26 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
       JSON.parse(raw + full.jsonFragment).alternatives.length,
     ).toBeGreaterThan(5);
     const comparison = run("compare", "--experiment", experimentId, "--json");
+    const compact = await ok("compare_candidates", {
+      experimentId,
+      compact: true,
+    });
+    expect(compact).toEqual(
+      run("compare", "--experiment", experimentId, "--compact"),
+    );
+    expect(compact.decision).toBe("keep");
+    expect(compact.warning).toContain("exploratory");
+    expect(
+      compact.candidates.find(
+        (row: any) => row.candidateId === last.candidateId,
+      ).speedup.low,
+    ).toBeUndefined();
+    expect(
+      (await send("get_job", { jobId: last.jobId, waitMs: 300001 })).isError,
+    ).toBe(true);
+    expect(
+      run("job", "get", "--job", last.jobId, "--compact", "--wait-ms", "500"),
+    ).toEqual(await wait(last.jobId));
     let r = await ok("compare_candidates", {
       experimentId,
       candidateIds: [last.candidateId],
