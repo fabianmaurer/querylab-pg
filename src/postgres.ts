@@ -5,7 +5,13 @@ import { mkdirSync, statfsSync } from "node:fs";
 import pg from "pg";
 import { setTimeout as wait } from "node:timers/promises";
 import { cap, check, id, labInfo, labPath, save, hash } from "./core.js";
+const comparison = process.env.QUERYLAB_COMPARISON_IMAGE;
+check(
+  comparison === undefined || /^sha256:[a-f0-9]{64}$/.test(comparison),
+  "INVALID_SPEC comparison image ID",
+);
 export const image =
+  comparison ??
   "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67";
 const profiles = {
   reference: { cpu: 2, memory: 3072, shares: 1024 },
@@ -237,6 +243,9 @@ export async function create(
       "-e",
       "POSTGRES_PASSWORD=" + hash([secret, "postgres"]),
       image,
+      ...(comparison
+        ? ["-c", "shared_preload_libraries=pg_stat_statements"]
+        : []),
       "-c",
       "timezone=UTC",
       "-c",
@@ -304,6 +313,11 @@ export async function create(
     });
     await using(l, "base", async (c) => {
       l.meta = await populate(c, kind);
+      if (comparison) {
+        await c.query(
+          "CREATE EXTENSION pg_stat_statements WITH SCHEMA public; CREATE EXTENSION hypopg WITH SCHEMA public; ALTER ROLE reader SET search_path=pg_catalog,public,bench",
+        );
+      }
       if (indexed)
         await c.query(
           "CREATE INDEX existing ON bench.trips(pu,pickup DESC,id DESC)",
@@ -311,6 +325,10 @@ export async function create(
       await c.query(
         "REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA bench TO reader,writer; GRANT SELECT ON bench.trips TO reader,writer; GRANT INSERT,UPDATE(dest,total) ON bench.trips TO writer",
       );
+      if (comparison)
+        await c.query(
+          "GRANT USAGE ON SCHEMA public TO reader; GRANT SELECT ON public.hypopg_list_indexes TO reader",
+        );
       await c.query("VACUUM (ANALYZE) bench.trips");
       l.meta.checks = await checks(c);
       l.meta.indexes = (

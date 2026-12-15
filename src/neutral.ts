@@ -1,10 +1,31 @@
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { indexSchema, hash, render, check } from "./core.js";
-import { using, clone } from "./postgres.js";
+import { using, clone, type Lab } from "./postgres.js";
+import { schedule } from "./stats.js";
+import { query } from "./checks.js";
 import { locked, ready } from "./jobs.js";
 import { ids } from "./measure.js";
 import { safe } from "./api.js";
+// CREATE DATABASE copies planner data but resets last_analyze. Give every
+// comparison workspace the same public history, without any setup traffic.
+export async function primeComparison(l: Lab) {
+  await using(l, "trial", async (c) => {
+    await c.query("ANALYZE bench.trips");
+    await c.query("SELECT public.pg_stat_statements_reset()");
+  });
+  await using(
+    l,
+    "trial",
+    async (c) => {
+      for (const t of schedule(42, "smoke")[0].reads.filter(
+        (t) => t.block === 0,
+      ))
+        await query(c, t);
+    },
+    "reader",
+  );
+}
 const request = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("reset") }),
   z.strictObject({ op: z.literal("batch") }),
@@ -22,6 +43,7 @@ export async function neutral(lab: string) {
     let open = true;
     while (open)
       await clone(l, async () => {
+        if (process.env.QUERYLAB_COMPARISON_IMAGE) await primeComparison(l);
         let batch = 0;
         while (true) {
           const { value, done } = await lines.next();

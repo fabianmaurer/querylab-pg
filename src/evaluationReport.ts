@@ -18,13 +18,20 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
   const excluded: string[] = p.labs.exploratory || [];
   const eligible = (r: any) => !control(r) && !excluded.includes(r.task);
   const pending = p.sessions.length - rows.length,
-    arms = p.stage === "pilot" ? ["control", "reference"] : ["A", "B", "C"];
+    arms =
+      p.stage === "pilot"
+        ? ["control", "reference"]
+        : p.cfg.postgresPro
+          ? ["A", "C", "D"]
+          : ["A", "B", "C"];
   const taskTable: string[] = [];
   if (p.stage === "smoke" || p.stage === "fake") {
     taskTable.push(
       "## Harness checks",
       "Each cell shows the judged result and elapsed seconds. Exploratory tasks and controls are excluded from optimization totals. These sessions cannot establish an interface advantage.",
-      "| Task | Role | A · Standard | B · CLI | C · MCP |",
+      p.cfg.postgresPro
+        ? "| Task | Role | A · Standard | C · QueryLab MCP | D · Postgres MCP Pro |"
+        : "| Task | Role | A · Standard | B · CLI | C · MCP |",
       "|---|---|---|---|---|",
     );
     for (const task of [
@@ -94,8 +101,8 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
       ? []
       : [
           ["C", "A"],
-          ["C", "B"],
-          ["B", "A"],
+          ["C", p.cfg.postgresPro ? "D" : "B"],
+          [p.cfg.postgresPro ? "D" : "B", "A"],
         ].map(([x, y]) => {
           const a = rows.filter((r) => r.arm === x && eligible(r)),
             b = a.map((r) =>

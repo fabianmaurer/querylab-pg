@@ -1,0 +1,6 @@
+FROM postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+RUN apk add --no-cache --virtual .build build-base && \
+    wget -qO /tmp/hypo.tar.gz https://codeload.github.com/HypoPG/hypopg/tar.gz/refs/tags/1.4.5 && \
+    echo '9d1981af0c55ac75ab4e2648e0050ee626c1af4c68b24259e3c744ff5211ce49  /tmp/hypo.tar.gz' | sha256sum -c - && \
+    mkdir /tmp/hypo && tar -xzf /tmp/hypo.tar.gz -C /tmp/hypo --strip-components=1 && \
+    make -C /tmp/hypo with_llvm=no install && apk del .build

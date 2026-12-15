@@ -32,6 +32,7 @@ const config = z.strictObject({
   pilotReferences: z.enum(["original", "compact"]).optional(),
   smokeFirstTask: z.enum(["T1", "T2"]).optional(),
   controlOnly: z.literal(true).optional(),
+  postgresPro: z.literal(true).optional(),
   tokenLimit: z.number().int().positive().nullable(),
   deviations: z.array(z.string()),
   seed: z.number().int(),
@@ -51,6 +52,7 @@ const armNotes: Record<string, string> = {
   A: "Standard tools and neutral lab only.",
   B: "Standard tools, neutral lab and QueryLab CLI.",
   C: "Standard tools, neutral lab and QueryLab MCP.",
+  D: "Standard tools, neutral lab and Postgres MCP Pro.",
 };
 const guide =
   "For correctness only, call validate_candidate with labId and candidate. It needs no experiment or benchmark. For performance, inspect the lab and workload, create an experiment, submit a candidate, poll or cancel the job, compare and export a review proposal. Use scout to explore. Confirm requires six fresh pairs.";
@@ -77,6 +79,15 @@ async function prepare(dir: string, v: any) {
   );
   const first = ("smokeFirstTask" in cfg && cfg.smokeFirstTask) || "T1";
   const controlOnly = "controlOnly" in cfg && cfg.controlOnly;
+  const postgresPro = "postgresPro" in cfg && cfg.postgresPro;
+  check(
+    !postgresPro ||
+      (stage === "smoke" &&
+        !controlOnly &&
+        first === "T2" &&
+        !!process.env.QUERYLAB_COMPARISON_IMAGE),
+    "INVALID_SPEC comparison requires the T2 smoke and matched image",
+  );
   check(
     !controlOnly || !("smokeFirstTask" in cfg),
     "INVALID_SPEC conflicting smoke options",
@@ -118,7 +129,8 @@ async function prepare(dir: string, v: any) {
         check(
           smoke.stage === "smoke" &&
             smoke.pending === 0 &&
-            smoke.rows.length === 9,
+            smoke.rows.length === 9 &&
+            !smoke.rows.some((r: Session) => r.arm === "D"),
           "INVALID_SPEC complete smoke first",
         );
         labs.smokeHash = hash(smoke);
@@ -135,8 +147,14 @@ async function prepare(dir: string, v: any) {
       )
         continue;
       const arms =
-        stage === "pilot" ? ["control", "reference"] : ["A", "B", "C"];
-      const offset = (tasks.indexOf(t) + rep) % arms.length;
+        stage === "pilot"
+          ? ["control", "reference"]
+          : postgresPro
+            ? ["A", "C", "D"]
+            : ["A", "B", "C"];
+      const offset = postgresPro
+        ? (sessions.length / 3) % 3
+        : (tasks.indexOf(t) + rep) % arms.length;
       for (const arm of [...arms.slice(offset), ...arms.slice(0, offset)])
         sessions.push({ session: id(), arm, task: t.id, rep });
     }
@@ -344,6 +362,9 @@ async function blind(
       check(
         (l.profile ?? "reference") === "reference" &&
           l.meta.source === p.labs.plain.source &&
+          p.image === image &&
+          hash(l.meta.settings) ===
+            hash(p.labs[t.indexed ? "indexed" : "plain"].settings) &&
           l.indexed === t.indexed &&
           hash(cap) === hash(p.cap),
         "SOURCE_MISMATCH",

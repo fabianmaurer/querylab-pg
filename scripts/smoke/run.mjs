@@ -9,14 +9,20 @@ import { evaluate } from "../../dist/eval.js";
 import { compare } from "../../dist/report.js";
 import { workspace, docker, clientImage, guide } from "./box.mjs";
 import { agent } from "./codex.mjs";
+import { clone, image as dbImage } from "../../dist/postgres.js";
+import { ready } from "../../dist/jobs.js";
+import { primeComparison } from "../../dist/neutral.js";
 const original = "campaign-smoke-compact",
+  comparison = process.argv[3] === "--postgres-pro",
   controlOnly = process.argv[3] === "--correctness-only",
   recovery = process.argv[3] === "--recover-standby",
-  dir = controlOnly
-    ? "campaign-correctness-v2"
-    : recovery
-      ? original + "-recovery"
-      : original,
+  dir = comparison
+    ? "campaign-postgres-pro"
+    : controlOnly
+      ? "campaign-correctness-v2"
+      : recovery
+        ? original + "-recovery"
+        : original,
   pilot = "campaign-recalibration/report.json";
 const text = (cmd, args) =>
   execFileSync(cmd, args, {
@@ -31,6 +37,7 @@ const clients =
 const extra =
   "QueryLab uses a separate fresh matching lab. Use the supplied labId, mixed workload and task limits. The public mixed speed metric may differ from the task target. Compare results through compare_candidates. Submission format is always solution.json and evidence.md, independent of proposal export.";
 const launch = {
+  D: "You have the postgres_pro MCP server on a separate matching read-only clone loaded with one block of public queries. Use execute_sql, explain_query (use trips as the hypothetical table name), analyze_query_indexes and analyze_workload_indexes with method dta, get_top_queries or analyze_db_health. Use concrete public parameter values in SQL. Plans estimate costs. Test physical changes with neutral. No external LLM keys or network access.",
   A: "",
   B: "Use querylab OPERATION --file input.json with JSON arguments. querylab --help lists schemas. submit_candidate waits for completion.",
   C: "Use the querylab MCP tools. submit_candidate returns a job for polling.",
@@ -40,6 +47,19 @@ const ref = "smoke-grade-plain",
 const commit = text("git", ["rev-parse", "HEAD"]);
 const client = text("codex", ["--version"]);
 const image = docker("image", "inspect", "--format", "{{.Id}}", clientImage);
+if (comparison)
+  check(
+    process.env.QUERYLAB_COMPARISON_IMAGE &&
+      dbImage ===
+        docker(
+          "image",
+          "inspect",
+          "--format",
+          "{{.Id}}",
+          "querylab-compare:pg17",
+        ),
+    "Matched image required",
+  );
 const config = {
   model: "gpt-6.2-sol",
   snapshot: null,
@@ -49,6 +69,7 @@ const config = {
   scorerCommit: commit,
   tokenLimit: null,
   seed: 42,
+  ...(comparison ? { postgresPro: true } : {}),
   ...(controlOnly ? { controlOnly: true } : { smokeFirstTask: "T2" }),
   tools: [
     "workspace.shell",
@@ -58,17 +79,25 @@ const config = {
     "node",
     "editor",
     "neutral",
-    "B CLI",
+    comparison ? "D Postgres MCP Pro" : "B CLI",
     "C MCP",
   ],
   deviations: [
+    ...(comparison
+      ? [
+          "A/C/D comparison. Postgres MCP Pro 03c9b31684c178dff0a4139811626411083cebf6, restricted stdio. HypoPG 1.4.5, pg_stat_statements 1.11. All neutral labs and Pro receive ANALYZE and one 20-read public block before timing. Operator environment digest " +
+            hash(read(".querylab/pro-versions.txt")),
+        ]
+      : []),
     controlOnly
       ? "T8 correctness-only follow-up with revised validator and instructions."
       : "T2 replaces T1 as approved. T4 exploratory. T8 control.",
     "Subscription CLI built-in system instructions not user-configurable. Recorded shared operator prompt.",
     "Networkless client " +
       image +
-      " accessed by workspace MCP shell in every arm. B uses the scoped JSON operation CLI. Time cap only. Token telemetry includes cache hits.",
+      " accessed by workspace MCP shell in every arm. " +
+      (comparison ? "" : "B uses the scoped JSON operation CLI. ") +
+      "Time cap only. Token telemetry includes cache hits.",
   ],
 };
 const fingerprint = hash({ common, clients, extra, launch, guide, config });
@@ -124,7 +153,10 @@ async function prepare() {
   check(
     p.sessions.length === (controlOnly ? 3 : 9) &&
       p.sessions.every((s) =>
-        controlOnly ? s.task === "T8" : ["T2", "T4", "T8"].includes(s.task),
+        controlOnly
+          ? s.task === "T8"
+          : ["T2", "T4", "T8"].includes(s.task) &&
+            (comparison ? ["A", "C", "D"] : ["A", "B", "C"]).includes(s.arm),
       ),
   );
   console.log(
@@ -137,7 +169,13 @@ async function prepare() {
 async function measure(s, engine, folder, { box, execute, logs }) {
   const start = Date.now(),
     started = new Date(start).toISOString();
-  const c = agent(box, start, s.arm === "C" ? engine : null, common);
+  const c = agent(
+    box,
+    start,
+    s.arm === "C" ? engine : null,
+    common,
+    s.arm === "D" ? engine : null,
+  );
   let stderr = "",
     usage,
     errors = [],
@@ -165,6 +203,13 @@ async function measure(s, engine, folder, { box, execute, logs }) {
         tool: item.tool,
         server: item.server,
         status: item.status,
+        ...(item.server === "postgres_pro"
+          ? {
+              reportedError: item.result?.content?.some((v) =>
+                /^(Error|\{'error'|\{"error")/i.test(v.text || ""),
+              ),
+            }
+          : {}),
         operation: item.arguments?.command?.split(/\s+/)[0]?.slice(0, 30),
         candidate: item.arguments?.candidate,
         request: hash(item.arguments || {}),
@@ -241,7 +286,8 @@ async function session(p, s) {
     files["tools.txt"] += "\n" + clients;
     const lab = "reader-" + id(),
       engine = "engine-" + id();
-    if (s.arm !== "A")
+    if (s.arm === "D") files["tools.txt"] += "\n" + launch.D;
+    if (s.arm === "C" || s.arm === "B")
       files["tools.txt"] +=
         "\n" +
         extra +
@@ -250,7 +296,7 @@ async function session(p, s) {
         "\nlabId " +
         engine +
         "\nSee operations.txt for schemas.";
-    if (s.arm !== "A") files["operations.txt"] = guide;
+    if (s.arm === "C" || s.arm === "B") files["operations.txt"] = guide;
     const preflight = (l) =>
       check(
         ["source", "indexes", "settings"].every(
@@ -273,6 +319,13 @@ async function session(p, s) {
       if (s.arm === "A") return run();
       await withLab(engine, false, async (q) => {
         preflight(q);
+        if (s.arm === "D") {
+          const l = ready(engine);
+          return clone(l, async () => {
+            await primeComparison(l);
+            await run();
+          });
+        }
         await run();
       });
     });
@@ -281,7 +334,7 @@ async function session(p, s) {
 }
 check(
   process.argv[2] === "--subscription-smoke" &&
-    (!process.argv[3] || controlOnly || recovery),
+    (!process.argv[3] || controlOnly || recovery || comparison),
   "Specify --subscription-smoke only with authorization",
 );
 const login = spawnSync("codex.exe", ["login", "status"], {

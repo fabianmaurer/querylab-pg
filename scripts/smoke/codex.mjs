@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-export function agent(box, start, lab, prompt) {
+export function agent(box, start, lab, prompt, proLab) {
   const cwd = mkdtempSync(join(tmpdir(), "ql-session-"));
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -57,6 +57,13 @@ export function agent(box, start, lab, prompt) {
   }
   mcp("workspace", [resolve("scripts/smoke/shell.mjs"), box, String(start)]);
   if (lab) mcp("querylab", [resolve("dist/cli.js"), "mcp", "--lab", lab]);
+  if (lab && process.env.QUERYLAB_COMPARISON_IMAGE)
+    flags.push(
+      "-c",
+      "mcp_servers.querylab.env.QUERYLAB_COMPARISON_IMAGE=" +
+        JSON.stringify(process.env.QUERYLAB_COMPARISON_IMAGE),
+    );
+  if (proLab) mcp("postgres_pro", [resolve("scripts/smoke/pro.mjs"), proLab]);
   const child = spawn("codex.exe", [...flags, "-"], {
     cwd,
     env,
