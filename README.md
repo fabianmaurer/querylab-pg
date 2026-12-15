@@ -45,18 +45,20 @@ After preparing the TLC cache, start Docker and run `npm run explore` from the r
 
 The background profile caps the PostgreSQL container at one CPU and 768 MiB with reduced CPU shares. For manual labs set `QUERYLAB_PROFILE=background` before lab creation. The default reference profile remains two CPUs and 3 GiB. Resource limits are checked against Docker and frozen by lab. Recreate preserves the profile. Reference evaluations require reference labs. Replay older manifests with compare, then start a fresh experiment to collect new trials.
 
-The campaign freezes six alternatives in exploration.json, checks A/A noise and scouts each candidate. It tries pickup zone alone, pickup zone plus descending pickup time, both zone indexes, two R3 date rewrites without indexes, and a zone index plus the range rewrite. The R1 SQL always retains the ID tie-break. It confirms the fastest eligible scout above 1.05× on six fresh pairs. A noisy control stops the run. The same read, write, storage and correctness constraints apply.
+The campaign freezes six alternatives in exploration.json, checks A/A noise and scouts each candidate. It tries pickup zone alone, pickup zone plus descending pickup time, both zone indexes, two R3 date rewrites without indexes, and a zone index plus the range rewrite. The R1 SQL always retains the ID tie-break. If the fastest scout that missed only the write floor beats both 1.05× and any eligible scout, the campaign screens that change once. A provisional screen can replace the leading scout if its measured speedup still leads. Only the subsequent six fresh confirmation pairs can qualify the change. A noisy control stops the run.
 
 The final diagnostic uses eight separate write-only clones to compare the original update with a total-only update, with and without both zone indexes. It reverses treatment order on the second pass. This short sensitivity check omits read warm-up, is stored in sensitivity.json and never influences the recommendation.
 
 ## Compare changes
 
-Replace EXP with the experiment ID. The CLI waits for a submission to finish. JSON is the default even without --json. Run the unchanged control first, then scout alternatives. Confirm the best eligible one with fresh pairs.
+Replace EXP with the experiment ID. The CLI waits for a submission to finish. JSON is the default even without --json. Run the unchanged control first, then scout alternatives. Use the optional screen when uncertain write throughput could change the choice. Confirm the best eligible change on fresh pairs.
 
 ~~~sh
 node dist/cli.js candidate run --experiment EXP --mode confirm --file examples/empty.json
 node dist/cli.js candidate run --experiment EXP --mode scout --file examples/candidate.json
 node dist/cli.js candidate run --experiment EXP --mode scout --file examples/cover.json
+node dist/cli.js candidate run --experiment EXP --mode screen --file examples/candidate.json
+node dist/cli.js compare --experiment EXP --compact
 node dist/cli.js candidate run --experiment EXP --mode confirm --file examples/candidate.json
 node dist/cli.js compare --experiment EXP --json
 node dist/cli.js workload inspect --lab taxi --experiment EXP --candidate ID --case R1_132M
@@ -72,7 +74,8 @@ Trusted local inputs use the same [trip schema](fixtures/schema.sql) and workloa
 
 Each runs/EXP contains manifest, workload, expanded schedule, comparison and report files. Each candidate keeps its own immutable input, schedule, edges, checks, per-arm plans, metrics and NDJSON samples. Block zero and batches 0–4 are warm-up. The report ranks eligible confirmed candidates by read speedup, bytes and change count. Compare recomputes summaries from per-arm metrics. A noisy or missing full A/A control holds the decision at keep. Rerun on a quiet host in a fresh experiment. Do not select only flattering samples.
 
-* Smoke uses one pair with 20 timed reads and 5 measured batches. TLC scout uses one pair with 60 and 20. Confirm uses six pairs with 200 and 100 each. Extended doubles the pair count. All use 20 warm reads, monotonic client timing through complete receipt, one connection, unnamed statements and fixed UTC/ISO sessions. Plans run separately with ANALYZE. No cache flush.
+* Smoke uses one pair with 20 timed reads and 5 measured batches. TLC scout uses one pair with 60 and 20. Screen uses two fresh pairs in opposite orders, each with 60 reads and 100 measured batches per arm by default. Confirm uses six pairs with 200 and 100 each. Extended doubles the confirmation pair count. All use 20 warm reads, monotonic client timing through complete receipt, one connection, unnamed statements and fixed UTC/ISO sessions. Plans run separately with ANALYZE. No cache flush.
+* For MCP and JS, resubmit the same candidate with `mode: "screen"` in the same experiment. Compact comparisons link the scout to measured follow-ups and show both screen ratios. When one pair clears the write floor and the other misses, the screen is inconclusive unless a separate constraint rejects it. A screen cannot satisfy calibration or qualify a change. See the [historical replay](eval/SCREEN.md).
 * A 32-bit LCG (1664525, 1013904223) seeds Fisher–Yates blocks of 7/4/4/3/2 calls. Nonnegative cases cycle within query. Missing cases are checked separately. AB and BA alternate from a seeded start. Each arm starts from the same vacuumed template. The same arm measures writes only after reads. Each committed batch copies 100 rows and updates 100 disjoint rows. This single-client probe cannot predict concurrent production behavior.
 * Nearest-rank p95 is exploratory below 100 samples. Read speedup divides baseline weighted per-query mean by candidate mean. Write ratio divides candidate rows/s by baseline rows/s. Geometric means and 10,000 seeded resamples of whole pairs give descriptive 95% intervals. Six pairs offer limited precision. Default confirmation requires speedup lower bound above 1.05, write lower bound at least 0.90, at most two new indexes totaling 256 MiB, and no protected mean exceeding both 1.2 times baseline and baseline plus 2 ms. A/A is flagged for constraint violations, a clear drift beyond 5% or an interval high/low ratio above 1.10.
 * Proposal folders contain only forward and rollback SQL for the specified new indexes and any original and replacement reads. Check existing names, lock impact, capacity, deployment and recovery separately. Never apply trial SQL automatically.
@@ -91,7 +94,7 @@ Use `node dist/cli.js experiment create --lab LAB --profile read-heavy` or pass 
 
 Use [the limits example](examples/limits.json) as a template. A named profile rejects conflicting limits. With no profile, a nondefault write floor selects custom. The hardware setting `QUERYLAB_PROFILE` remains independent.
 
-For longer confirmations set `$env:QUERYLAB_WRITE_BATCHES='500'` in PowerShell before creating a TLC experiment. The default is 100. Confirm and extended use the frozen length for both controls and changes. Smoke, scout and private evaluation schedules stay fixed. Longer runs use a larger set of disjoint rows, so compare candidates within one experiment. Recreate preserves the length. Older experiments support replay only.
+For longer writes set `$env:QUERYLAB_WRITE_BATCHES='500'` in PowerShell before creating a TLC experiment. The default is 100. Screen, confirm and extended use the frozen length for both controls and changes. Smoke, scout and private evaluation schedules stay fixed. Longer runs use a larger set of disjoint rows, so compare candidates within one experiment. Recreate preserves the length. Older experiments support replay only.
 
 For new experiments, the full unchanged control's write interval must also fit inside 0.90–1.10 before a recommendation or confirmed export. This additional stability check is a heuristic independent of the chosen write floor. Pending or unstable calibration keeps the baseline. Older reports show the check as advisory and preserve their decisions.
 

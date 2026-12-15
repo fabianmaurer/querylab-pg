@@ -55,7 +55,7 @@ const armNotes: Record<string, string> = {
   D: "Standard tools, neutral lab and Postgres MCP Pro.",
 };
 const guide =
-  "For correctness only, call validate_candidate with labId and candidate. It needs no experiment or benchmark. For performance, inspect the lab and workload, create an experiment, submit a candidate, poll or cancel the job, compare and export a review proposal. Use scout to explore. Confirm requires six fresh pairs.";
+  "For correctness only, call validate_candidate with labId and candidate. It needs no experiment or benchmark. For performance, inspect the lab and workload, create an experiment, submit a candidate, wait or cancel the job, compare and export a review proposal. Scout uses one short pair. Use screen for promising candidates with uncertain writes. Its two opposite-order pairs are exploratory. Confirm requires six fresh pairs.";
 function record(file: string, data: unknown) {
   check(!existsSync(file), "INVALID_SPEC already recorded");
   save(file, { data, digest: hash(data) });

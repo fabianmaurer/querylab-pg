@@ -21,7 +21,11 @@ type Result = {
 function interval(value?: Interval) {
   if (!value) return;
   const { estimate, low, high, pairs } = value;
-  return pairs.length === 1 ? { estimate } : { estimate, low, high };
+  return pairs.length === 1
+    ? { estimate }
+    : pairs.length === 2
+      ? { estimate, pairs }
+      : { estimate, low, high };
 }
 
 // Project the verified report. Never infer a winner from a point estimate.
@@ -39,6 +43,7 @@ export function decisionSummary(
   const rows: Result[] = report.alternatives.slice(1);
   const candidates = rows.map((r) => {
     const pairs = r.speed?.pairs.length ?? 0;
+    const followUps = report.followUps?.[r.candidateId];
     const reasons = [...r.reasons];
     if (r.changes && pairs >= 6 && r.outcome === "inconclusive") {
       if (r.speed && r.speed.low <= speedupFloor)
@@ -49,6 +54,19 @@ export function decisionSummary(
     return {
       candidateId: r.candidateId,
       mode: r.mode,
+      followUps,
+      ...(r.mode === "scout" &&
+      !followUps &&
+      r.changes &&
+      r.speed &&
+      r.speed.estimate > speedupFloor &&
+      reasons.includes("write throughput") &&
+      reasons.length === 1
+        ? {
+            nextStep:
+              "Use screen to recheck this write-only miss before discarding the candidate.",
+          }
+        : {}),
       outcome: r.outcome,
       control: r.changes === 0,
       pairs,
@@ -80,10 +98,10 @@ export function decisionSummary(
             "Run an unchanged candidate (empty indexes and rewrites) in confirm mode in this experiment, then compare again.",
         }
       : {}),
-    ...(rows.some((r) => r.speed?.pairs.length === 1)
+    ...(rows.some((r) => r.speed && r.speed.pairs.length < 6)
       ? {
           warning:
-            "One-pair results are exploratory. Confirm promising changes before deciding.",
+            "Scouts and screens are exploratory. Check individual screen pairs against the write floor. Confirm promising changes on fresh pairs.",
         }
       : {}),
     candidates,

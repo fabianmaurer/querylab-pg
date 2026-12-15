@@ -14,7 +14,7 @@ import {
 import { locked, ready, run } from "../dist/jobs.js";
 import { clone, using } from "../dist/postgres.js";
 import { ids, writeProbe } from "../dist/measure.js";
-import { geo, mean } from "../dist/stats.js";
+import { geo, mean, speedupFloor } from "../dist/stats.js";
 
 const labId = "development-" + id();
 const names = [
@@ -113,7 +113,7 @@ async function campaign() {
   save(dir + "/exploration.json", {
     candidates,
     selection:
-      "Confirm fastest eligible scout above 1.05; do not promote scouts.",
+      "Recheck the fastest write-only miss above 1.05 if it outranks all eligible scouts. Confirm the fastest eligible result on fresh pairs.",
   });
   async function measure(name, mode) {
     guard();
@@ -144,11 +144,21 @@ async function campaign() {
     throw Error("NOISY. Retry on a quiet host.");
   const scouts = [];
   for (const name of names) scouts.push(await measure(name, "scout"));
-  const best = scouts
-    .filter((r) => r.outcome === "provisional" && r.speed.estimate > 1.05)
-    .sort(
-      (a, b) => b.speed.estimate - a.speed.estimate || a.added - b.added,
-    )[0];
+  const ranked = scouts
+    .filter((r) => r.speed.estimate > speedupFloor)
+    .sort((a, b) => b.speed.estimate - a.speed.estimate || a.added - b.added);
+  let best = ranked.find((r) => r.outcome === "provisional");
+  const miss = ranked.find(
+    (r) => r.reasons.length === 1 && r.reasons[0] === "write throughput",
+  );
+  if (miss && (!best || miss.speed.estimate > best.speed.estimate)) {
+    const retry = await measure(miss.name, "screen");
+    if (
+      retry.outcome === "provisional" &&
+      retry.speed.estimate > (best?.speed.estimate ?? speedupFloor)
+    )
+      best = retry;
+  }
   if (best) await measure(best.name, "confirm");
   const comparison = await call("compare_candidates", { experimentId });
   console.log("Decision", comparison.decision);

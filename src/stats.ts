@@ -25,7 +25,11 @@ export function writeLength() {
   );
   return Number(value);
 }
-export const modeSchema = z.enum(["smoke", "scout", "confirm", "extended"]);
+export const modeSchema = z
+  .enum(["smoke", "scout", "screen", "confirm", "extended"])
+  .describe(
+    "Tiny fixture: smoke. Full dataset: scout for one quick pair, screen for two fresh opposite-order pairs with longer writes, confirm for six fresh pairs, extended for twelve.",
+  );
 export type Mode = z.infer<typeof modeSchema>;
 export const limitsSchema = z.strictObject({
   maxIndexes: z.number().int().nonnegative().max(cap.indexes),
@@ -85,6 +89,7 @@ export function schedule(
   const [pairs, blocks, writes] = {
     smoke: [1, 1, 5],
     scout: [1, 3, 20],
+    screen: [2, 3, confirmationWrites],
     confirm: [6, 10, confirmationWrites],
     extended: [12, 10, confirmationWrites],
   }[mode];
@@ -170,6 +175,10 @@ export function score(
     }),
   );
   const changes = spec.indexes.length + Object.keys(spec.rewrites).length;
+  const splitScreen =
+    pairs.length === 2 &&
+    write.pairs.some((v) => v < limits.minWriteRatio) &&
+    write.pairs.some((v) => v >= limits.minWriteRatio);
   const noisy =
     !changes &&
     (reasons.length > 0 ||
@@ -178,15 +187,18 @@ export function score(
       speed.high / speed.low > 1.1);
   const outcome = noisy
     ? "inconclusive"
-    : reasons.length
-      ? "rejected"
-      : pairs.length < 6
-        ? "provisional"
-        : changes &&
-            speed.low > speedupFloor &&
-            write.low >= limits.minWriteRatio
-          ? "confirmed"
-          : "inconclusive";
+    : splitScreen && reasons.every((reason) => reason === "write throughput")
+      ? "inconclusive"
+      : reasons.length
+        ? "rejected"
+        : pairs.length < 6
+          ? "provisional"
+          : changes &&
+              speed.low > speedupFloor &&
+              write.low >= limits.minWriteRatio
+            ? "confirmed"
+            : "inconclusive";
+  if (splitScreen) reasons.push("Opposite orders disagree on the write floor");
   if (noisy) reasons.push("NOISY");
   else if (!reasons.length && outcome !== "confirmed")
     reasons.push(

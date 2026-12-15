@@ -213,6 +213,22 @@ export function compare(e: string, selected?: string[]) {
         a.candidateId.localeCompare(b.candidateId),
     );
   const calibrated = calibration.status !== "pending";
+  // Match measured follow-ups by the normalized change, even in a filtered view.
+  const followUps: Record<string, string[]> = {};
+  if (rows.some((r) => r.mode === "scout")) {
+    const fingerprint = (r: { candidateId: string }) =>
+      load(directory(e, r.candidateId) + "/job.json").fingerprint;
+    const measured = all
+      .filter(
+        (r) => r.speed && ["screen", "confirm", "extended"].includes(r.mode),
+      )
+      .map((r) => ({ id: r.candidateId, key: fingerprint(r) }));
+    for (const scout of rows.filter((r) => r.mode === "scout")) {
+      const key = fingerprint(scout);
+      const ids = measured.filter((v) => v.key === key).map((v) => v.id);
+      if (ids.length) followUps[scout.candidateId] = ids;
+    }
+  }
   const winner =
     calibrated && !noise && rows.find((r) => r.outcome === "confirmed");
   const decision = winner ? winner.candidateId : "keep";
@@ -226,6 +242,7 @@ export function compare(e: string, selected?: string[]) {
     workloadProfile,
     minWriteRatio: m.limits.minWriteRatio,
     confirmationWrites: m.confirmationWrites ?? 100,
+    ...(Object.keys(followUps).length ? { followUps } : {}),
     calibration,
     frontiers,
     writeFloorChecks,
@@ -236,16 +253,21 @@ export function compare(e: string, selected?: string[]) {
     alternatives: ["keep", ...rows.map(({ writes: _, ...row }) => row)],
   };
   const fmt = (x: any) =>
-    x?.pairs.length === 1
-      ? x.estimate.toFixed(3) + " (one pair)"
-      : x
-        ? x.estimate.toFixed(3) +
-          " [" +
-          x.low.toFixed(3) +
-          ", " +
-          x.high.toFixed(3) +
-          "]"
-        : "—";
+    x?.pairs.length === 2
+      ? x.estimate.toFixed(3) +
+        " (screen pairs " +
+        x.pairs.map((v: number) => v.toFixed(3)).join(", ") +
+        ")"
+      : x?.pairs.length === 1
+        ? x.estimate.toFixed(3) + " (one pair)"
+        : x
+          ? x.estimate.toFixed(3) +
+            " [" +
+            x.low.toFixed(3) +
+            ", " +
+            x.high.toFixed(3) +
+            "]"
+          : "—";
   if (!selected) {
     save(
       dir + "/writes.json",
@@ -268,9 +290,9 @@ export function compare(e: string, selected?: string[]) {
           workloadProfile +
           "** requires at least " +
           Number((m.limits.minWriteRatio * 100).toFixed(4)) +
-          "% of baseline writes. Confirmation uses " +
+          "% of baseline writes. Screening and confirmation use " +
           (m.confirmationWrites ?? 100) +
-          " measured batches per arm.",
+          " measured batches per arm. A scout uses only 20. Recheck promising write-only misses with screen. Two opposite-order pairs are exploratory and cannot qualify a change.",
         "",
         "Calibration **" +
           calibration.status +

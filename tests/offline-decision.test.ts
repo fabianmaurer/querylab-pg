@@ -63,19 +63,46 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   expect(() =>
     create("--profile", "read-heavy", "--limits", customFile),
   ).toThrow();
-  const submit = (file: string) =>
+  const submit = (file: string, mode = "confirm") =>
     run(
       "candidate",
       "run",
       "--experiment",
       e,
       "--mode",
-      "confirm",
+      mode,
       "--file",
       resolve("examples/" + file + ".json"),
     );
   const compare = () => run("compare", "--experiment", e);
   const compact = () => run("compare", "--experiment", e, "--compact");
+  e = create("--seed", "999").experimentId; // BA first, drift affects candidate.
+  env.SIMULATE_WRITE_DRIFT = "1";
+  const miss = submit("candidate", "scout");
+  expect(miss.outcome).toBe("rejected");
+  expect(compact().candidates[0].nextStep).toContain("screen");
+  const split = submit("candidate", "screen");
+  expect(split.outcome).toBe("inconclusive");
+  const splitRow = compact().candidates.find(
+    (r: any) => r.candidateId === split.candidateId,
+  );
+  expect(splitRow.writeRatio.pairs).toHaveLength(2);
+  expect(splitRow.reasons).toContain(
+    "Opposite orders disagree on the write floor",
+  );
+  env.SIMULATE_WRITE_DRIFT = "0";
+  const fresh = submit("candidate", "screen");
+  expect(fresh.outcome).toBe("provisional");
+  expect(fresh.jobId).not.toBe(split.jobId);
+  const reassessed = compact().candidates.find(
+    (r: any) => r.candidateId === miss.candidateId,
+  );
+  expect(reassessed.nextStep).toBeUndefined();
+  expect(reassessed.followUps.sort()).toEqual(
+    [split.candidateId, fresh.candidateId].sort(),
+  );
+  expect(compact()).toMatchObject({ decision: "keep", calibration: "pending" });
+  e = create().experimentId;
   const good = submit("candidate");
   expect(good.outcome).toBe("confirmed");
   expect(compare().decision).toBe("keep");
