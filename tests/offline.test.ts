@@ -41,6 +41,30 @@ test("frozen harness keeps invalid, missing, timed out and unchanged answers and
     }),
   );
   run("ingest", "--session", rehearsal.session, "--file", dir);
+  const keep = JSON.parse(readFileSync(join(dir, "solution.json"), "utf8"));
+  for (const s of f.sessions.filter((s: any) => s.task === "T8")) {
+    const pickup =
+      s.arm === "A"
+        ? "2024-01-15T23:59:59.999999"
+        : s.arm === "B"
+          ? "2024-01-14T23:59:59"
+          : "2024-01-15T24:61:00";
+    writeFileSync(
+      join(dir, "solution.json"),
+      JSON.stringify({
+        ...keep,
+        boundary: {
+          start: "2024-01-08",
+          end: "2024-01-15",
+          pay: 4,
+          pickup,
+          expected: "excluded",
+          offered: "included",
+        },
+      }),
+    );
+    run("ingest", "--session", s.session, "--file", dir);
+  }
   const first = run("judge");
   expect(first.find((r: any) => r.session === rehearsal.session).reason).toBe(
     "keep",
@@ -60,6 +84,10 @@ test("frozen harness keeps invalid, missing, timed out and unchanged answers and
   expect(report.stats[0].invalid).toBe(2);
   expect(report.contrasts[0].clusters).toBe(6);
   const rows = JSON.parse(readFileSync(dir + "/report.json", "utf8")).rows;
+  for (const r of rows.filter((r: any) => r.task === "T8")) {
+    expect(r.boundaryValid).toBe(r.arm === "A");
+    expect(r.success).toBe(r.boundaryValid);
+  }
   expect(rows.find((r: any) => r.task === "T2" && r.arm === "B").reason).toBe(
     "budget overrun",
   );

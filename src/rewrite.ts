@@ -11,24 +11,63 @@ import {
 import { clone, using, type Lab } from "./postgres.js";
 import { checks } from "./checks.js";
 
-// Keep projection, ordering (including tie breaks), grouping and limit fixed.
-// Only typed column/parameter comparisons joined by AND may vary.
+// Compare complete parse trees apart from source offsets.
 async function tree(text: string) {
   check(!text.includes("\0"));
   const result = await parse(text);
   check(result.stmts?.length === 1);
   const select = (result.stmts[0].stmt as any).SelectStmt;
-  check(select?.whereClause);
+  check(select);
   return JSON.parse(
     JSON.stringify(select, (key, value) =>
       key === "location" ? undefined : value,
     ),
   );
 }
+// R3 may aggregate a filtered day/total projection. Match the entire query
+// against fixed templates, ignoring only the unreferenced table alias.
+let derivedForms: Promise<Set<string>> | undefined;
+async function settlementForms() {
+  const forms = new Set<string>();
+  const payment = "pay = $1::integer";
+  for (const [column, cast] of [
+    ["pickup::date", ""],
+    ["pickup", ""],
+    ["pickup", "::timestamp"],
+  ]) {
+    const dates = `${column} >= $2::date${cast} AND ${column} < $3::date${cast}`;
+    for (const condition of [
+      `${payment} AND ${dates}`,
+      `CASE WHEN ${payment} THEN ${dates} END`,
+      `CASE WHEN ${payment} THEN ${dates} ELSE false END`,
+    ]) {
+      for (const offset of ["", "OFFSET 0"]) {
+        forms.add(
+          hash(
+            await tree(`SELECT day, count(*) AS trips, sum(total) AS revenue
+          FROM (SELECT pickup::date AS day, total FROM bench.trips
+                WHERE ${condition} ${offset}) AS filtered
+          GROUP BY day ORDER BY day`),
+          ),
+        );
+      }
+    }
+  }
+  return forms;
+}
 export async function validate(spec: Candidate) {
   for (const [q, text] of Object.entries(spec.rewrites))
     try {
-      const { whereClause, ...rest } = await tree(text),
+      const parsed = await tree(text);
+      const derived = parsed.fromClause?.[0]?.RangeSubselect;
+      if (q === "R3" && derived) {
+        check(derived.alias?.aliasname);
+        derived.alias.aliasname = "filtered";
+        derivedForms ??= settlementForms();
+        check((await derivedForms).has(hash(parsed)));
+        continue;
+      }
+      const { whereClause, ...rest } = parsed,
         { whereClause: original, ...fixed } = await tree(sql[q]);
       check(hash(rest) === hash(fixed));
       function terms(node: any): string[] {

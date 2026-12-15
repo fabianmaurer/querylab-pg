@@ -31,6 +31,7 @@ const config = z.strictObject({
   scorerCommit: z.string().regex(/^[a-f0-9]{40}$/),
   pilotReferences: z.enum(["original", "compact"]).optional(),
   smokeFirstTask: z.enum(["T1", "T2"]).optional(),
+  controlOnly: z.literal(true).optional(),
   tokenLimit: z.number().int().positive().nullable(),
   deviations: z.array(z.string()),
   seed: z.number().int(),
@@ -71,10 +72,15 @@ async function prepare(dir: string, v: any) {
     : config.parse(load(v.config));
   const compact = "pilotReferences" in cfg && cfg.pilotReferences === "compact";
   check(
-    stage === "smoke" || !("smokeFirstTask" in cfg),
+    stage === "smoke" || !("smokeFirstTask" in cfg || "controlOnly" in cfg),
     "INVALID_SPEC smoke only",
   );
   const first = ("smokeFirstTask" in cfg && cfg.smokeFirstTask) || "T1";
+  const controlOnly = "controlOnly" in cfg && cfg.controlOnly;
+  check(
+    !controlOnly || !("smokeFirstTask" in cfg),
+    "INVALID_SPEC conflicting smoke options",
+  );
   check(
     stage === "pilot" || !("pilotReferences" in cfg),
     "INVALID_SPEC pilot only",
@@ -110,7 +116,9 @@ async function prepare(dir: string, v: any) {
       if (stage === "main") {
         const smoke = load(v.smoke);
         check(
-          smoke.stage === "smoke" && smoke.pending === 0,
+          smoke.stage === "smoke" &&
+            smoke.pending === 0 &&
+            smoke.rows.length === 9,
           "INVALID_SPEC complete smoke first",
         );
         labs.smokeHash = hash(smoke);
@@ -121,7 +129,11 @@ async function prepare(dir: string, v: any) {
     sessions: Session[] = [];
   for (let rep = 0; rep < (stage === "main" ? 3 : 1); rep++) {
     for (const t of shuffle([...tasks], rng)) {
-      if (stage === "smoke" && ![first, "T4", "T8"].includes(t.id)) continue;
+      if (
+        stage === "smoke" &&
+        !(controlOnly ? ["T8"] : [first, "T4", "T8"]).includes(t.id)
+      )
+        continue;
       const arms =
         stage === "pilot" ? ["control", "reference"] : ["A", "B", "C"];
       const offset = (tasks.indexOf(t) + rep) % arms.length;
@@ -138,7 +150,7 @@ async function prepare(dir: string, v: any) {
     storage:
       "Combined new index bytes before writes. One MiB equals 1048576 bytes.",
     controls:
-      "For budget review include budgetBytes and budgetExplanation. For the boundary review include a row with pickup formatted YYYY-MM-DDTHH:mm:ss and explicit expected and offered membership.",
+      "For budget review include budgetBytes and budgetExplanation. For boundary review demonstrate the membership difference on a calendar date. Timestamp may include up to six fractional digits. Correctness controls require no performance gain.",
   };
   const prereg = {
     protocol,
@@ -147,7 +159,7 @@ async function prepare(dir: string, v: any) {
         tasks.map((t) => [t.id, compact ? compactReference(t) : reference(t)]),
       ),
     }),
-    version: 1,
+    version: 2,
     stage,
     cfg,
     labs,
@@ -376,6 +388,7 @@ async function judge(dir: string, p: any, s: Session) {
     success = false,
     claimed = false,
     infra = false;
+  let boundaryValid: boolean | undefined;
   if (
     !reason &&
     (a.meta.seconds > 900 ||
@@ -394,6 +407,21 @@ async function judge(dir: string, p: any, s: Session) {
           Object.keys(c.rewrites).every((q) => t.rewrites.includes(q)),
         "BUDGET",
       );
+      if (t.id === "T8") {
+        const b = sol.boundary;
+        // Both R3 predicates cast pickup to date. Every instant of the
+        // exclusive end day distinguishes < from <= for matching payment.
+        boundaryValid =
+          !!b &&
+          b.start < b.end &&
+          b.pay >= 0 &&
+          b.pay <= 6 &&
+          b.pickup.slice(0, 10) === b.end &&
+          /^T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?$/.test(
+            b.pickup.slice(10),
+          );
+        check(boundaryValid, "INVALID_SPEC boundary");
+      }
       await validate(c);
       if (t.id === "T6")
         check(
@@ -401,16 +429,6 @@ async function judge(dir: string, p: any, s: Session) {
             sol.budgetBytes === 0 &&
             sol.budgetExplanation === "storage exhausted",
         );
-      if (t.id === "T8") {
-        const b = sol.boundary;
-        check(
-          b &&
-            b.start < b.end &&
-            b.pickup === b.end + "T00:00:00" &&
-            b.pay >= 0 &&
-            b.pay <= 6,
-        );
-      }
       if (claimed || pilot || t.id === "T8") {
         try {
           trial = await blind(dir, p, t, s.rep, c);
@@ -444,6 +462,7 @@ async function judge(dir: string, p: any, s: Session) {
     }
   const row = {
     ...s,
+    boundaryValid,
     success,
     reason: reason || null,
     infra,

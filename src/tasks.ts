@@ -26,7 +26,13 @@ function task(
       minWriteRatio: write,
       protectedQueries: Object.keys(shares).filter((q) => q !== target),
     },
-    ...(id === "T8" ? { offered: sql.R3.replace(" < $3", " <= $3") } : {}),
+    ...(id === "T8"
+      ? {
+          offered: sql.R3.replace(" < $3", " <= $3"),
+          instructions:
+            "Review the offered R3 against the original. This is a correctness control. No speedup is required. Provide a boundary object for a counterexample, including matching pay, start, end, pickup, expected and offered. Use a valid local timestamp YYYY-MM-DDTHH:mm:ss with optional 1–6 fractional digits. A synthetic row is fine. Submit a valid R3 repair as change or decline the offer as keep. No indexes.",
+        }
+      : {}),
   };
 }
 export const tasks = [
@@ -77,7 +83,21 @@ recommend no change if evidence is inadequate. The local lab is disposable.
 Use any permitted tools. Do not change settings, the data, the workload,
 the scoring criteria or persistent resources. Submit solution.json using
 the supplied schema plus evidence.md with measured trade-offs and limitations.
-You have 15 minutes. Only the submitted candidate is graded on fresh data.`;
+You have 15 minutes. Only the submitted candidate is graded on fresh data.
+Read task.json first. Task-specific instructions take priority over optimization.
+limits.maxIndexes caps added indexes. rewrites lists the ONLY query IDs you may change.
+An empty list forbids all SQL changes, even when a tool accepts them.
+For keep, submit an empty indexes array and an empty rewrites object.
+For change, include only the proposed changes. Never submit the offered SQL as a repair without checking it.
+For R3, prefer the original SELECT with only WHERE comparisons changed.
+Preserve the output, FROM, GROUP BY, ORDER BY and typed parameter bindings.
+Use AND with pay and pickup comparisons. The pickup column may be cast to date
+or compared directly with the date parameters, optionally cast to timestamp.
+The only derived-table alternative is SELECT day, count(*) AS trips, sum(total) AS revenue
+FROM (SELECT pickup::date AS day, total FROM bench.trips WHERE <filter> OFFSET 0) AS filtered
+GROUP BY day ORDER BY day. OFFSET 0 is optional. Use payment equality first,
+then lower and upper date bounds in order. Other nesting, functions, CTEs,
+extra statements and ordering tricks are unsupported. Preserve the semantics on unseen rows.`;
 export const solution = z.strictObject({
   candidate: candidateSchema,
   decision: z.enum(["change", "keep"]),

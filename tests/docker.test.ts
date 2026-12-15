@@ -68,6 +68,10 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
       ok("submit_candidate", { experimentId, candidate, mode: "smoke" });
     const item = example("candidate"),
       x = item.indexes[0];
+    const derived = `SELECT day, count(*) AS trips, sum(total) AS revenue
+      FROM (SELECT pickup::date AS day, total FROM bench.trips
+      WHERE pay = $1::integer AND pickup >= $2::date AND pickup < $3::date OFFSET 0) AS d
+      GROUP BY day ORDER BY day`;
     for (const candidate of [
       { ...item, indexes: [x, x, x] },
       { ...item, indexes: [{ ...x, keys: [...x.keys, x.keys[0]] }] },
@@ -79,6 +83,11 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
         "select id into foo from bench.trips",
         "select * from bench.trips for update",
         example("date").rewrites.R3.replace("$2", "1"),
+        derived.replace("OFFSET 0", "OFFSET 1"),
+        derived.replace("bench.trips", "bench.trips CROSS JOIN bench.trips x"),
+        derived.replace("total FROM", "abs(total) AS total FROM"),
+        derived.replace("OFFSET 0", "FOR UPDATE"),
+        derived + "; SELECT 1",
       ].map((R3) => ({ indexes: [], rewrites: { R3 } })),
     ]) {
       expect(
@@ -90,6 +99,24 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
           })
         ).isError,
       ).toBeTruthy();
+    }
+    const review = await ok("create_experiment", {
+      labId,
+      workloadId: "mixed",
+      seed: 42,
+    });
+    for (const R3 of [
+      derived,
+      derived
+        .replace("pay = $1::integer AND", "CASE WHEN pay = $1::integer THEN")
+        .replace("OFFSET 0", "ELSE false END OFFSET 0"),
+    ]) {
+      const j = await ok("submit_candidate", {
+        experimentId: review.experimentId,
+        candidate: { indexes: [], rewrites: { R3 } },
+        mode: "smoke",
+      });
+      expect((await wait(j.jobId)).state).toBe("complete");
     }
     const bad = await enqueue(example("wrong"));
     expect((await wait(bad.jobId)).error).toMatch(/CASE_MISMATCH edge/);

@@ -10,8 +10,13 @@ import { compare } from "../../dist/report.js";
 import { workspace, docker, clientImage, guide } from "./box.mjs";
 import { agent } from "./codex.mjs";
 const original = "campaign-smoke-compact",
+  controlOnly = process.argv[3] === "--correctness-only",
   recovery = process.argv[3] === "--recover-standby",
-  dir = recovery ? original + "-recovery" : original,
+  dir = controlOnly
+    ? "campaign-correctness-v2"
+    : recovery
+      ? original + "-recovery"
+      : original,
   pilot = "campaign-recalibration/report.json";
 const text = (cmd, args) =>
   execFileSync(cmd, args, {
@@ -44,7 +49,7 @@ const config = {
   scorerCommit: commit,
   tokenLimit: null,
   seed: 42,
-  smokeFirstTask: "T2",
+  ...(controlOnly ? { controlOnly: true } : { smokeFirstTask: "T2" }),
   tools: [
     "workspace.shell",
     "psql",
@@ -57,7 +62,9 @@ const config = {
     "C MCP",
   ],
   deviations: [
-    "T2 replaces T1 as approved. T4 exploratory. T8 control.",
+    controlOnly
+      ? "T8 correctness-only follow-up with revised validator and instructions."
+      : "T2 replaces T1 as approved. T4 exploratory. T8 control.",
     "Subscription CLI built-in system instructions not user-configurable. Recorded shared operator prompt.",
     "Networkless client " +
       image +
@@ -115,8 +122,10 @@ async function prepare() {
     "Freeze mismatch",
   );
   check(
-    p.sessions.length === 9 &&
-      p.sessions.every((s) => ["T2", "T4", "T8"].includes(s.task)),
+    p.sessions.length === (controlOnly ? 3 : 9) &&
+      p.sessions.every((s) =>
+        controlOnly ? s.task === "T8" : ["T2", "T4", "T8"].includes(s.task),
+      ),
   );
   console.log(
     "Freeze",
@@ -271,7 +280,8 @@ async function session(p, s) {
   await evaluate("ingest", { dir, session: s.session, file: folder });
 }
 check(
-  process.argv[2] === "--subscription-smoke",
+  process.argv[2] === "--subscription-smoke" &&
+    (!process.argv[3] || controlOnly || recovery),
   "Specify --subscription-smoke only with authorization",
 );
 const login = spawnSync("codex.exe", ["login", "status"], {
