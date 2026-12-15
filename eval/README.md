@@ -44,3 +44,5 @@ node dist/cli.js eval report --dir CAMPAIGN
 ~~~
 
 Incomplete sessions remain pending until ingested. Reports retain failures and show utility, capped time, measured costs and coverage. Primary C minus A and interface C minus B each require at least 15 percentage points more successes or at least 25% less restricted time with no drop in success, and no increase in incorrect accepted outputs. Review controls and uncertainty before drawing conclusions. Bootstrap resamples tasks with all repetitions and arms. Six optimization tasks provide case-study evidence only. See REPORT.md.
+
+See the [Postgres MCP Pro comparison](POSTGRES-MCP-PRO.md) for the frozen three-arm run, observed tool use and token accounting.

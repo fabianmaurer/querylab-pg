@@ -19,3 +19,5 @@ Local Git only. User requested broad end-to-end tests, no unit tests, no npm or 
 - 15 Dec · Added `candidate validate` and `validate_candidate` for CLI, JS and MCP. No experiment or performance probes. Preloaded reference lab rejected the T8 offer in 0.862 s and passed all three original repairs in 4.431–4.624 s each. See eval/SMOKE.md. Lint, four offline, three Docker, three packed and one TLC end-to-end checks passed. Docker and WSL verified stopped. Agent adoption untested.
 
 Replay without Docker with `node dist/cli.js compare --experiment faab4a36fae038b114ff0099ba42ddb0`. Keep Docker and WSL stopped when finished.
+
+- 15 Dec · Postgres MCP Pro comparison complete after budget pause. Restarted interrupted T4 A fresh and ran T4 C with pinned CLI 0.177.4 at f043543. All 9 graded, 7 distinct measurements replayed. T2 none confirmed, T4 C/D passed, T8 all passed. See eval/POSTGRES-MCP-PRO.md. Docker and WSL verified stopped. Before future subscription runs add per-session and overall token limits.
