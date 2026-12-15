@@ -13,16 +13,20 @@ import { clone, image as dbImage } from "../../dist/postgres.js";
 import { ready } from "../../dist/jobs.js";
 import { primeComparison } from "../../dist/neutral.js";
 const original = "campaign-smoke-compact",
+  focused = process.argv[3] === "--focused",
+  secondsLimit = focused ? 480 : 900,
   comparison = process.argv[3] === "--postgres-pro",
   controlOnly = process.argv[3] === "--correctness-only",
   recovery = process.argv[3] === "--recover-standby",
-  dir = comparison
-    ? "campaign-postgres-pro"
-    : controlOnly
-      ? "campaign-correctness-v2"
-      : recovery
-        ? original + "-recovery"
-        : original,
+  dir = focused
+    ? "campaign-screen-focused"
+    : comparison
+      ? "campaign-postgres-pro"
+      : controlOnly
+        ? "campaign-correctness-v2"
+        : recovery
+          ? original + "-recovery"
+          : original,
   pilot = "campaign-recalibration/report.json";
 // Codex exec reports usage at turn completion. Reserve before every launch
 // and refuse another turn when the previous charge cannot be established.
@@ -82,7 +86,10 @@ const text = (cmd, args) =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 const common =
-  "One independent database exercise. Do not delegate or use external sources. Use only the workspace MCP shell and any task tools explicitly offered in tools.txt. All file operations must be through that shell in /work. Read prompt.txt, tools.txt, task.json, workload.json and solution.schema.json. Write final solution.json and evidence.md in /work before finishing. You have 900 seconds inclusive of all work. No questions. Do not disclose connection secrets. End immediately after submission.";
+  `One independent database exercise. Do not delegate or use external sources. Use only the workspace MCP shell and any task tools explicitly offered in tools.txt. All file operations must be through that shell in /work. Read prompt.txt, tools.txt, task.json, workload.json and solution.schema.json. Write final solution.json and evidence.md in /work before finishing. You have ${secondsLimit} seconds inclusive of all work. No questions. Do not disclose connection secrets. End immediately after submission.` +
+  (focused
+    ? ` Budget ${sessionTokens} total tokens including cached inputs across all calls. Aim for at most 20 tool calls. Batch commands, keep output short and reserve 60 seconds to submit. Report partial evidence honestly. The judge runs its own six pairs.`
+    : "");
 const clients =
   'The workspace shell is Alpine Linux. Use sh heredocs for editing, python3 with psycopg2, node with require("pg"), psql -X and pgbench. Environment defaults connect to the disposable reader database. Do not print credentials. neutral accepts one quoted JSON request, e.g. neutral \'{"op":"reset"}\' or neutral \'{"op":"batch"}\' or neutral \'{"op":"index","index":INDEX_SPEC}\'. No connect call needed. Reset removes trial changes. Keep your scripts in /work. The elapsed time in shell output includes model time.';
 const extra =
@@ -98,7 +105,7 @@ const ref = "smoke-grade-plain",
 const commit = text("git", ["rev-parse", "HEAD"]);
 const client = text("codex", ["--version"]);
 const image = docker("image", "inspect", "--format", "{{.Id}}", clientImage);
-if (comparison)
+if (comparison || focused)
   check(
     process.env.QUERYLAB_COMPARISON_IMAGE &&
       dbImage ===
@@ -121,6 +128,7 @@ const config = {
   tokenLimit: sessionTokens,
   seed: 42,
   ...(comparison ? { postgresPro: true } : {}),
+  ...(focused ? { focusedSeconds: secondsLimit } : {}),
   ...(controlOnly ? { controlOnly: true } : { smokeFirstTask: "T2" }),
   tools: [
     "workspace.shell",
@@ -130,7 +138,7 @@ const config = {
     "node",
     "editor",
     "neutral",
-    comparison ? "D Postgres MCP Pro" : "B CLI",
+    ...(focused ? [] : [comparison ? "D Postgres MCP Pro" : "B CLI"]),
     "C MCP",
   ],
   deviations: [
@@ -140,14 +148,16 @@ const config = {
             hash(read(".querylab/pro-versions.txt")),
         ]
       : []),
-    controlOnly
-      ? "T8 correctness-only follow-up with revised validator and instructions."
-      : "T2 replaces T1 as approved. T4 exploratory. T8 control.",
+    focused
+      ? "A/C only. T2 primary and T4 exploratory. Eight minutes per session. Matched comparison image and warmed neutral labs."
+      : controlOnly
+        ? "T8 correctness-only follow-up with revised validator and instructions."
+        : "T2 replaces T1 as approved. T4 exploratory. T8 control.",
     "Subscription CLI built-in system instructions not user-configurable. Recorded shared operator prompt.",
     "Networkless client " +
       image +
       " accessed by workspace MCP shell in every arm. " +
-      (comparison ? "" : "B uses the scoped JSON operation CLI. ") +
+      (comparison || focused ? "" : "B uses the scoped JSON operation CLI. ") +
       "Session token limit scored after completion including cache hits. Campaign launch budget " +
       campaignTokens +
       " tokens. A final turn can overshoot.",
@@ -204,12 +214,15 @@ async function prepare() {
     "Freeze mismatch",
   );
   check(
-    p.sessions.length === (controlOnly ? 3 : 9) &&
+    p.seconds === secondsLimit &&
+      p.sessions.length === (focused ? 4 : controlOnly ? 3 : 9) &&
       p.sessions.every((s) =>
-        controlOnly
-          ? s.task === "T8"
-          : ["T2", "T4", "T8"].includes(s.task) &&
-            (comparison ? ["A", "C", "D"] : ["A", "B", "C"]).includes(s.arm),
+        focused
+          ? ["T2", "T4"].includes(s.task) && ["A", "C"].includes(s.arm)
+          : controlOnly
+            ? s.task === "T8"
+            : ["T2", "T4", "T8"].includes(s.task) &&
+              (comparison ? ["A", "C", "D"] : ["A", "B", "C"]).includes(s.arm),
       ),
   );
   console.log(
@@ -228,6 +241,7 @@ async function measure(s, engine, folder, { box, execute, logs }) {
     s.arm === "C" ? engine : null,
     common,
     s.arm === "D" ? engine : null,
+    secondsLimit,
   );
   let stderr = "",
     usage,
@@ -237,7 +251,7 @@ async function measure(s, engine, folder, { box, execute, logs }) {
   const timer = setTimeout(() => {
     timeout = true;
     c.kill();
-  }, 900000);
+  }, secondsLimit * 1000);
   c.stderr.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
   createInterface({ input: c.stdout }).on("line", (line) => {
     let e;
@@ -298,7 +312,7 @@ async function measure(s, engine, folder, { box, execute, logs }) {
       "Client unavailable. Paused. " + (errors.at(-1) || stderr).slice(-300),
     );
   save(folder + "/audit.json", audit);
-  if (!timeout && seconds <= 900) {
+  if (!timeout && seconds <= secondsLimit) {
     for (const f of ["solution.json", "evidence.md"]) {
       const b = await execute(
         "node",
@@ -393,7 +407,7 @@ async function session(p, s) {
 }
 check(
   process.argv[2] === "--subscription-smoke" &&
-    (!process.argv[3] || controlOnly || recovery || comparison),
+    (!process.argv[3] || controlOnly || recovery || comparison || focused),
   "Specify --subscription-smoke only with authorization",
 );
 const login = spawnSync("codex.exe", ["login", "status"], {

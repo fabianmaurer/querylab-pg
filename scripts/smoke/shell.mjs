@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { execFile } from "node:child_process";
-const [box, epoch] = process.argv.slice(2);
+const [box, epoch, seconds = "900"] = process.argv.slice(2);
 if (!/^ql-agent-[a-f0-9]{32}$/.test(box)) throw Error("Invalid sandbox");
 const server = new McpServer({ name: "workspace", version: "1.0.0" });
 server.registerTool(
@@ -22,7 +22,9 @@ server.registerTool(
           const text = (
             "elapsed " +
             Math.floor((Date.now() - Number(epoch)) / 1000) +
-            "s / 900s, exit " +
+            "s / " +
+            seconds +
+            "s, exit " +
             (err?.code ?? 0) +
             "\n" +
             out +

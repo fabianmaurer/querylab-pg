@@ -4,13 +4,15 @@ import { random, quant, mean } from "./stats.js";
 const control = (r: any) => ["T6", "T8"].includes(r.task);
 const rate = (rows: any[]) =>
   rows.length ? rows.filter((r) => r.success).length / rows.length : 0;
-const restricted = (r: any) => (r.success ? (r.meta?.seconds ?? 900) : 900);
 const incorrect = (r: any) => r.claimed && /CASE_MISMATCH/.test(r.reason || "");
 function coverage(rows: any[], field: string) {
   const a = rows.map((r) => r.meta?.[field]).filter(Number.isFinite);
   return { n: a.length, total: a.length ? a.reduce((s, n) => s + n, 0) : null };
 }
 export function evaluationReport(dir: string, p: any, rows: any[]) {
+  const restricted = (r: any) =>
+    r.success ? (r.meta?.seconds ?? p.seconds) : p.seconds;
+  const focused = !!p.cfg.focusedSeconds;
   check(
     rows.every((r) => r.freeze === hash(p)),
     "SOURCE_MISMATCH",
@@ -21,18 +23,22 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
     arms =
       p.stage === "pilot"
         ? ["control", "reference"]
-        : p.cfg.postgresPro
-          ? ["A", "C", "D"]
-          : ["A", "B", "C"];
+        : focused
+          ? ["A", "C"]
+          : p.cfg.postgresPro
+            ? ["A", "C", "D"]
+            : ["A", "B", "C"];
   const taskTable: string[] = [];
   if (p.stage === "smoke" || p.stage === "fake") {
     taskTable.push(
       "## Harness checks",
       "Each cell shows the judged result and elapsed seconds. Exploratory tasks and controls are excluded from optimization totals. These sessions cannot establish an interface advantage.",
-      p.cfg.postgresPro
-        ? "| Task | Role | A · Standard | C · QueryLab MCP | D · Postgres MCP Pro |"
-        : "| Task | Role | A · Standard | B · CLI | C · MCP |",
-      "|---|---|---|---|---|",
+      focused
+        ? "| Task | Role | A · Standard | C · QueryLab MCP |"
+        : p.cfg.postgresPro
+          ? "| Task | Role | A · Standard | C · QueryLab MCP | D · Postgres MCP Pro |"
+          : "| Task | Role | A · Standard | B · CLI | C · MCP |",
+      focused ? "|---|---|---|---|" : "|---|---|---|---|---|",
     );
     for (const task of [
       ...new Set<string>(p.sessions.map((s: any) => s.task)),
@@ -103,48 +109,51 @@ export function evaluationReport(dir: string, p: any, rows: any[]) {
           ["C", "A"],
           ["C", p.cfg.postgresPro ? "D" : "B"],
           [p.cfg.postgresPro ? "D" : "B", "A"],
-        ].map(([x, y]) => {
-          const a = rows.filter((r) => r.arm === x && eligible(r)),
-            b = a.map((r) =>
-              rows.find(
-                (s) => s.task === r.task && s.rep === r.rep && s.arm === y,
-              ),
+        ]
+          .filter(([x, y]) => arms.includes(x) && arms.includes(y))
+          .map(([x, y]) => {
+            const a = rows.filter((r) => r.arm === x && eligible(r)),
+              b = a.map((r) =>
+                rows.find(
+                  (s) => s.task === r.task && s.rep === r.rep && s.arm === y,
+                ),
+              );
+            const delta = 100 * (rate(a) - rate(b)),
+              savings =
+                1 -
+                mean(a.map(restricted)) /
+                  Math.max(0.000001, mean(b.map(restricted)));
+            const ids = [...new Set(a.map((r) => r.task))],
+              rng = random(p.cfg.seed);
+            const byTask = ids.map(
+              (t) =>
+                rate(a.filter((r) => r.task === t)) -
+                rate(b.filter((r) => r.task === t)),
             );
-          const delta = 100 * (rate(a) - rate(b)),
-            savings =
-              1 -
-              mean(a.map(restricted)) /
-                Math.max(0.000001, mean(b.map(restricted)));
-          const ids = [...new Set(a.map((r) => r.task))],
-            rng = random(p.cfg.seed);
-          const byTask = ids.map(
-            (t) =>
-              rate(a.filter((r) => r.task === t)) -
-              rate(b.filter((r) => r.task === t)),
-          );
-          const boot = Array.from(
-            { length: 10000 },
-            () =>
-              100 * mean(ids.map(() => byTask[Math.floor(rng() * ids.length)])),
-          );
-          const wins = a.filter((r, i) => r.success && !b[i].success).length,
-            losses = a.filter((r, i) => !r.success && b[i].success).length;
-          return {
-            x,
-            y,
-            percentagePoints: delta,
-            clusters: ids.length,
-            interval: [quant(boot, 0.025), quant(boot, 0.975)],
-            wins,
-            losses,
-            ties: a.length - wins - losses,
-            restrictedTimeSavings: savings,
-            thresholdMet:
-              p.stage === "main" &&
-              (delta >= 15 || (delta >= 0 && savings >= 0.25)) &&
-              a.filter(incorrect).length <= b.filter(incorrect).length,
-          };
-        });
+            const boot = Array.from(
+              { length: 10000 },
+              () =>
+                100 *
+                mean(ids.map(() => byTask[Math.floor(rng() * ids.length)])),
+            );
+            const wins = a.filter((r, i) => r.success && !b[i].success).length,
+              losses = a.filter((r, i) => !r.success && b[i].success).length;
+            return {
+              x,
+              y,
+              percentagePoints: delta,
+              clusters: ids.length,
+              interval: [quant(boot, 0.025), quant(boot, 0.975)],
+              wins,
+              losses,
+              ties: a.length - wins - losses,
+              restrictedTimeSavings: savings,
+              thresholdMet:
+                p.stage === "main" &&
+                (delta >= 15 || (delta >= 0 && savings >= 0.25)) &&
+                a.filter(incorrect).length <= b.filter(incorrect).length,
+            };
+          });
   const infra = existsSync(dir + "/infra")
     ? readdirSync(dir + "/infra").map((f) => load(dir + "/infra/" + f))
     : [];

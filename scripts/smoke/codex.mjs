@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-export function agent(box, start, lab, prompt, proLab) {
+export function agent(box, start, lab, prompt, proLab, seconds = 900) {
   const cwd = mkdtempSync(join(tmpdir(), "ql-session-"));
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -55,7 +55,12 @@ export function agent(box, start, lab, prompt, proLab) {
       );
     }
   }
-  mcp("workspace", [resolve("scripts/smoke/shell.mjs"), box, String(start)]);
+  mcp("workspace", [
+    resolve("scripts/smoke/shell.mjs"),
+    box,
+    String(start),
+    String(seconds),
+  ]);
   if (lab) mcp("querylab", [resolve("dist/cli.js"), "mcp", "--lab", lab]);
   if (lab && process.env.QUERYLAB_COMPARISON_IMAGE)
     flags.push(

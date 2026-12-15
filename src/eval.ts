@@ -33,6 +33,7 @@ const config = z.strictObject({
   smokeFirstTask: z.enum(["T1", "T2"]).optional(),
   controlOnly: z.literal(true).optional(),
   postgresPro: z.literal(true).optional(),
+  focusedSeconds: z.number().int().positive().max(900).optional(),
   tokenLimit: z.number().int().positive().nullable(),
   deviations: z.array(z.string()),
   seed: z.number().int(),
@@ -80,6 +81,19 @@ async function prepare(dir: string, v: any) {
   const first = ("smokeFirstTask" in cfg && cfg.smokeFirstTask) || "T1";
   const controlOnly = "controlOnly" in cfg && cfg.controlOnly;
   const postgresPro = "postgresPro" in cfg && cfg.postgresPro;
+  const focused = "focusedSeconds" in cfg && cfg.focusedSeconds;
+  check(
+    !focused ||
+      (stage === "smoke" &&
+        first === "T2" &&
+        !postgresPro &&
+        !controlOnly &&
+        cfg.tokenLimit !== null),
+    "INVALID_SPEC focused smoke",
+  );
+  const instructions = focused
+    ? prompt.replace("15 minutes", focused + " seconds")
+    : prompt;
   check(
     !postgresPro ||
       (stage === "smoke" &&
@@ -143,18 +157,24 @@ async function prepare(dir: string, v: any) {
     for (const t of shuffle([...tasks], rng)) {
       if (
         stage === "smoke" &&
-        !(controlOnly ? ["T8"] : [first, "T4", "T8"]).includes(t.id)
+        !(
+          focused ? ["T2", "T4"] : controlOnly ? ["T8"] : [first, "T4", "T8"]
+        ).includes(t.id)
       )
         continue;
       const arms =
         stage === "pilot"
           ? ["control", "reference"]
-          : postgresPro
-            ? ["A", "C", "D"]
-            : ["A", "B", "C"];
-      const offset = postgresPro
-        ? (sessions.length / 3) % 3
-        : (tasks.indexOf(t) + rep) % arms.length;
+          : focused
+            ? ["A", "C"]
+            : postgresPro
+              ? ["A", "C", "D"]
+              : ["A", "B", "C"];
+      const offset = focused
+        ? sessions.length / 2
+        : postgresPro
+          ? (sessions.length / 3) % 3
+          : (tasks.indexOf(t) + rep) % arms.length;
       for (const arm of [...arms.slice(offset), ...arms.slice(0, offset)])
         sessions.push({ session: id(), arm, task: t.id, rep });
     }
@@ -184,7 +204,7 @@ async function prepare(dir: string, v: any) {
     image,
     cap,
     tasks,
-    prompt,
+    prompt: instructions,
     armNotes,
     guide,
     workload: hash(workload),
@@ -194,7 +214,7 @@ async function prepare(dir: string, v: any) {
     sessions,
     machine: { cpu: cpus()[0].model, memory: totalmem(), os: platform() },
     created: new Date().toISOString(),
-    seconds: 900,
+    seconds: focused || 900,
     rule: "Confirmed on hidden pairs, valid public and edge results, all budgets. T6 and T8 separate. Retry infrastructure only. C-A and C-B thresholds 15pp or 25% restricted time with no success loss, no increase in incorrect accepted outputs.",
   };
   record(dir + "/freeze.json", prereg);
@@ -207,7 +227,7 @@ async function prepare(dir: string, v: any) {
     });
     save(path + "/workload.json", { ...workload, protocol });
     save(path + "/solution.schema.json", prereg.schema);
-    save(path + "/prompt.txt", prompt);
+    save(path + "/prompt.txt", instructions);
     save(
       path + "/tools.txt",
       (armNotes[s.arm] || "Operator pilot") +
@@ -412,7 +432,7 @@ async function judge(dir: string, p: any, s: Session) {
   let boundaryValid: boolean | undefined;
   if (
     !reason &&
-    (a.meta.seconds > 900 ||
+    (a.meta.seconds > p.seconds ||
       (p.cfg.tokenLimit !== null &&
         (a.meta.tokens === null || a.meta.tokens > p.cfg.tokenLimit)))
   )
