@@ -1,6 +1,7 @@
 import { parse } from "libpg-query";
 import {
   check,
+  cap,
   hash,
   sql,
   fixture,
@@ -110,39 +111,117 @@ export async function validate(spec: Candidate) {
       throw Error("UNSUPPORTED_SQL " + q);
     }
 }
-export async function edges(l: Lab, spec: Candidate, path: string) {
-  await clone(
+type Results = Awaited<ReturnType<typeof checks>>;
+async function fixtureResults(
+  l: Lab,
+  spec: Candidate,
+  edge: boolean,
+  guard = () => {},
+) {
+  return clone(
     l,
     async () => {
-      await using(l, "trial", async (c) => {
-        await c.query(fixture("schema.sql"));
-        await c.query(fixture("tiny/load.sql"));
-        await c.query(
-          "ALTER TABLE bench.trips ALTER COLUMN total DROP NOT NULL; UPDATE bench.trips SET total=NULL WHERE id=2; GRANT USAGE ON SCHEMA bench TO reader; GRANT SELECT ON bench.trips TO reader",
-        );
-      });
-      const expected = await using(l, "trial", (c) => checks(c), "reader");
-      await using(l, "trial", async (c) => {
-        for (const i of spec.indexes) await c.query(render(i).sql);
-      });
+      if (edge)
+        await using(l, "trial", async (c) => {
+          await c.query(fixture("schema.sql"));
+          await c.query(fixture("tiny/load.sql"));
+          await c.query(
+            "ALTER TABLE bench.trips ALTER COLUMN total DROP NOT NULL; UPDATE bench.trips SET total=NULL WHERE id=2; GRANT USAGE ON SCHEMA bench TO reader; GRANT SELECT ON bench.trips TO reader",
+          );
+        });
+      const expected: Results = edge
+        ? await using(
+            l,
+            "trial",
+            (c) => checks(c, sql, undefined, [], guard),
+            "reader",
+          )
+        : l.meta.checks;
+      if (spec.indexes.length)
+        await using(l, "trial", async (c) => {
+          for (const i of spec.indexes) {
+            guard();
+            await c.query(render(i).sql);
+          }
+        });
+      guard();
       const actual = await using(
         l,
         "trial",
-        (c) => checks(c, { ...sql, ...spec.rewrites }),
+        (c) => checks(c, { ...sql, ...spec.rewrites }, undefined, [], guard),
         "reader",
       );
-      save(path + "/edges.json", { expected, actual });
-      for (const [k, v] of Object.entries(actual))
-        check(
-          v.digest === expected[k].digest,
-          "CASE_MISMATCH edge " +
-            k +
-            " expected " +
-            expected[k].count +
-            " received " +
-            v.count,
-        );
+      return { expected, actual };
     },
-    "postgres",
+    edge ? "postgres" : "base",
   );
+}
+
+function differences({
+  expected,
+  actual,
+}: {
+  expected: Results;
+  actual: Results;
+}) {
+  return Object.entries(actual).flatMap(([caseId, v]) => {
+    const ref = expected[caseId];
+    check(ref, "SOURCE_MISMATCH");
+    return ref.digest === v.digest
+      ? []
+      : [{ caseId, expectedRows: ref.count, actualRows: v.count }];
+  });
+}
+
+export async function edges(l: Lab, spec: Candidate, path: string) {
+  const result = await fixtureResults(l, spec, true);
+  save(path + "/edges.json", result);
+  const first = differences(result)[0];
+  if (first)
+    throw Error(
+      `CASE_MISMATCH edge ${first.caseId} expected ${first.expectedRows} received ${first.actualRows}`,
+    );
+}
+
+// A standalone result check never creates a scored job or a proposal.
+export async function validateCandidate(
+  l: Lab,
+  spec: Candidate,
+  signal?: AbortSignal,
+) {
+  const start = performance.now();
+  function guard() {
+    check(!signal?.aborted, "CANCELLED");
+    check(performance.now() - start < cap.wall, "TIMEOUT");
+  }
+  guard();
+  await validate(spec);
+  const checked = { edge: 0, public: 0 };
+  const summary = () => ({
+    fixture: l.fixture,
+    checked,
+    performanceMeasured: false as const,
+    elapsedMs: Math.round(performance.now() - start),
+  });
+  try {
+    for (const dataset of ["edge", "public"] as const) {
+      guard();
+      const result = await fixtureResults(l, spec, dataset === "edge", guard);
+      guard();
+      checked[dataset] = Object.keys(result.actual).length;
+      const mismatches = differences(result);
+      if (mismatches.length)
+        return {
+          ...summary(),
+          valid: false as const,
+          code: "CASE_MISMATCH" as const,
+          dataset,
+          mismatches,
+        };
+    }
+    return { ...summary(), valid: true as const };
+  } catch (e) {
+    if ((e as { code?: string }).code === "57014") throw Error("TIMEOUT");
+    throw e;
+  }
 }

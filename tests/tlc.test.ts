@@ -20,6 +20,19 @@ test("full cached TLC smoke, public cases, baseline, two alternatives and cleanu
   try {
     expect(meta.totals[0]).toBe("2964606");
     expect(Object.keys(meta.checks)).toHaveLength(21);
+    const validation = run(
+      "candidate",
+      "validate",
+      "--lab",
+      lab,
+      "--file",
+      "examples/settlement.json",
+    );
+    expect(validation).toMatchObject({
+      valid: true,
+      performanceMeasured: false,
+      checked: { edge: 21, public: 21 },
+    });
     const { experimentId: e } = run("experiment", "create", "--lab", lab);
     for (const file of ["empty", "candidate", "cover"]) {
       const j = run(

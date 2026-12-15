@@ -105,6 +105,21 @@ Run `npm run study:writes` from the repository with Docker and the TLC fixture p
 
 Version 2 replay also checks the regenerated read schedule, frozen workload, expected hidden and public results, edge fixture and checksums of raw samples, plans and metrics. The checks detect accidental drift in a trusted working directory. They do not authenticate files against a malicious editor. A separate CLI simulation uses an isolated test-only adapter and logical clock to test positive and negative outcomes. Its results are excluded from all performance reports.
 
+## Fast correctness-only validation
+
+Use an existing lab to check a candidate without creating an experiment. These examples use a lab named sandbox.
+
+~~~sh
+node dist/cli.js candidate validate --lab sandbox --file examples/settlement.json
+node dist/cli.js candidate validate --lab sandbox --file examples/wrong.json
+~~~
+
+The second command deliberately fails. A mismatch exits with status 1 and prints JSON on stdout with `valid: false`, `code: "CASE_MISMATCH"`, the dataset and mismatching case IDs with expected and actual row counts. Equal counts can still mean different column names, types, values or row order. Invalid input and execution errors go to stderr.
+
+The MCP tool and typed JavaScript API use `validate_candidate` with `{labId, candidate}`. An ordinary result mismatch is a completed check with `valid: false`. Inspect that field even when the tool call succeeds.
+
+The validator checks the SQL allowlist first. It builds any requested indexes on disposable clones, compares all 21 edge cases and, if they pass, compares the 21 public cases against the lab's original result digests. Index builds can take time. A pass covers these fixtures only. Validation never runs the private judge, samples performance, measures write throughput, evaluates task budgets or produces an exportable recommendation. It consumes no experiment slots. Use `candidate run` separately for performance evidence.
+
 ## JS and local MCP
 
 ~~~js
@@ -117,7 +132,7 @@ try {
 }
 ~~~
 
-Adapt [the client config](examples/mcp.json) to absolute paths. Start the server against an existing lab. Only that lab is available. The tool names are inspect_lab, inspect_workload, create_experiment, submit_candidate, get_job, cancel_job, compare_candidates and export_proposal. Use read_page to concatenate jsonFragment values until no pageId remains. CLI accepts the same names with --file INPUT.json. MCP submits asynchronously. Poll with get_job or `node dist/cli.js job get --job JOB`. Cancel with `node dist/cli.js job cancel --job JOB`. Acknowledgement precedes terminal cleanup. Successful smoke and scout submissions deduplicate within an experiment. Confirmation always creates a fresh trial.
+Adapt [the client config](examples/mcp.json) to absolute paths. Start the server against an existing lab. Only that lab is available. The tool names are inspect_lab, inspect_workload, validate_candidate, create_experiment, submit_candidate, get_job, cancel_job, compare_candidates and export_proposal. Use read_page to concatenate jsonFragment values until no pageId remains. CLI accepts the same names with --file INPUT.json. MCP validation returns directly. Benchmark submissions run asynchronously. Poll with get_job or `node dist/cli.js job get --job JOB`. Cancel with `node dist/cli.js job cancel --job JOB`. Acknowledgement precedes terminal cleanup. Successful smoke and scout submissions deduplicate within an experiment. Confirmation always creates a fresh trial.
 
 ## Operations and troubleshooting
 

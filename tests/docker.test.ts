@@ -1,6 +1,12 @@
 import { test, expect } from "vitest";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  readdirSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -54,6 +60,58 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
     const inspection = await ok("inspect_lab", { labId });
     expect(inspection.indexes).toHaveLength(2);
     expect(inspection.writeFloors["read-heavy"]).toBe(0.8);
+    const runs = () =>
+      existsSync(join(cwd, "runs")) ? readdirSync(join(cwd, "runs")) : [];
+    const before = runs();
+    const validate = (candidate: unknown) =>
+      ok("validate_candidate", { labId, candidate });
+    const rejection = await validate(example("wrong"));
+    expect(rejection).toMatchObject({
+      valid: false,
+      code: "CASE_MISMATCH",
+      dataset: "edge",
+      checked: { edge: 21, public: 0 },
+    });
+    expect(rejection.mismatches.some((m: any) => m.caseId === "R3_4W")).toBe(
+      true,
+    );
+    expect(
+      (
+        await send("validate_candidate", {
+          labId: "other",
+          candidate: example("empty"),
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      (
+        await send("validate_candidate", {
+          labId,
+          candidate: { indexes: [], rewrites: { R3: "SELECT 1; SELECT 2" } },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(await validate(example("date"))).toMatchObject({
+      valid: true,
+      checked: { edge: 21, public: 21 },
+      performanceMeasured: false,
+    });
+    const badCli = spawnSync(
+      process.execPath,
+      [
+        cli,
+        "candidate",
+        "validate",
+        "--lab",
+        labId,
+        "--file",
+        resolve("examples/wrong.json"),
+      ],
+      { cwd, encoding: "utf8" },
+    );
+    expect(badCli.status).toBe(1);
+    expect(JSON.parse(badCli.stdout).mismatches).toEqual(rejection.mismatches);
+    expect(runs()).toEqual(before);
     expect(
       (await send("inspect_lab", { labId, unexpected: true })).isError,
     ).toBeTruthy();
@@ -121,6 +179,10 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
     const bad = await enqueue(example("wrong"));
     expect((await wait(bad.jobId)).error).toMatch(/CASE_MISMATCH edge/);
     const cancel = await enqueue(example("both"));
+    expect(
+      (await send("validate_candidate", { labId, candidate: item }))
+        .structuredContent,
+    ).toMatchObject({ code: "LAB_BUSY" });
     const busy = spawnSync(
       process.execPath,
       [cli, "experiment", "create", "--lab", labId],

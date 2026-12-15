@@ -1,5 +1,11 @@
 # Subscription smoke test · 14–15 December 2026
 
+## Fast validation check · 15 December
+
+After the agent sessions, we called `validate_candidate` directly on a preloaded reference lab with 2,964,606 rows. The inclusive offer failed in 0.862 s on R3_4W (two rows instead of one) and R3_0D (one instead of zero). The validator stopped before cloning the full dataset. All three original repairs passed 21 edge and 21 public cases each. Calls took 4.598 s for B, 4.431 s for C and 4.624 s for A, in that order.
+
+These are individual wall-clock observations including lab verification, excluding initial lab creation. No private cases, timed read trials or write probes were involved. This checks the operation itself. The effect on agent behavior remains untested.
+
 ## T8 follow-up · 15 December
 
 **All three fresh sessions passed.** Each agent supplied a valid counterexample and declined the inclusive rewrite. The original smoke grades remain unchanged.

@@ -16,9 +16,27 @@ export async function serve(scope: string) {
     server.registerTool(
       op,
       { description: descriptions[op], inputSchema: schemas[op] as any },
-      async (args: unknown) => {
+      async (args: unknown, extra: { signal: AbortSignal }) => {
         try {
-          const result = bounded(await call(op, args, scope, true), scope);
+          const result = bounded(
+            await call(
+              op,
+              args,
+              scope,
+              true,
+              op === "validate_candidate" ? extra.signal : undefined,
+            ),
+            scope,
+          );
+          if (op === "validate_candidate") {
+            const text = result.valid
+              ? `Results match for ${result.checked.edge} edge and ${result.checked.public} public cases. Performance was not measured.`
+              : `CASE_MISMATCH on ${result.dataset} cases ${result.mismatches.map((m: { caseId: string }) => m.caseId).join(", ")}. Review the rewrite.`;
+            return {
+              content: [{ type: "text" as const, text }],
+              structuredContent: result,
+            };
+          }
           const next = result.pageId
             ? "read_page"
             : op === "submit_candidate" || op === "cancel_job"

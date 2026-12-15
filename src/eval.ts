@@ -53,7 +53,7 @@ const armNotes: Record<string, string> = {
   C: "Standard tools, neutral lab and QueryLab MCP.",
 };
 const guide =
-  "Inspect the lab and workload, create an experiment, submit a candidate, poll or cancel the job, compare and export a review proposal. Use scout to explore. Confirm requires six fresh pairs.";
+  "For correctness only, call validate_candidate with labId and candidate. It needs no experiment or benchmark. For performance, inspect the lab and workload, create an experiment, submit a candidate, poll or cancel the job, compare and export a review proposal. Use scout to explore. Confirm requires six fresh pairs.";
 function record(file: string, data: unknown) {
   check(!existsSync(file), "INVALID_SPEC already recorded");
   save(file, { data, digest: hash(data) });

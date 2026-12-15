@@ -11,6 +11,7 @@ import {
   save,
 } from "./core.js";
 import { workload } from "./workload.js";
+import { validateCandidate } from "./rewrite.js";
 import {
   profileSchema,
   writeFloors,
@@ -35,6 +36,7 @@ const labId = name.describe("Owned local lab name"),
   candidateId = key.describe("Submitted candidate identifier"),
   jobId = key.describe("Measurement job identifier");
 export const schemas = {
+  validate_candidate: z.strictObject({ labId, candidate: candidateSchema }),
   inspect_lab: z.strictObject({ labId }),
   inspect_workload: z.strictObject({
     labId,
@@ -77,6 +79,8 @@ export const schemas = {
 };
 export type Operation = keyof typeof schemas;
 export const descriptions: Record<Operation, string> = {
+  validate_candidate:
+    "Fast correctness-only check. Compare ordered, typed results against edge and public cases. No experiment, timing trials or write probe. Use this for SQL review.",
   inspect_lab: "Inspect the fixture, catalog and operator limits",
   inspect_workload:
     "Inspect SQL and cases. Supply experiment and candidate IDs for first-pair diagnostics",
@@ -171,6 +175,10 @@ export async function call(
     lab = a.labId || m.lab;
   check((!scope || scope === lab) && (!m || m.lab === lab), "LAB_SCOPE");
   switch (op) {
+    case "validate_candidate":
+      return locked(lab, async () =>
+        validateCandidate(ready(lab), a.candidate, signal),
+      );
     case "inspect_lab": {
       const l = ready(lab);
       return {

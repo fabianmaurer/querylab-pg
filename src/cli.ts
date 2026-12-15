@@ -74,6 +74,8 @@ async function main() {
         seed: Number(v.seed ?? 42),
         limits: v.limits ? load(v.limits) : undefined,
       });
+    case "candidate validate":
+      return call("validate_candidate", { labId, candidate: load(v.file) });
     case "candidate run":
       return call("submit_candidate", {
         experimentId,
@@ -107,7 +109,11 @@ try {
   const output = await main();
   if (output !== undefined) {
     console.log(JSON.stringify(output));
-    if (output.state === "failed" || output.state === "cancelled")
+    if (
+      output.valid === false ||
+      output.state === "failed" ||
+      output.state === "cancelled"
+    )
       process.exitCode = 1;
   }
 } catch (e: any) {

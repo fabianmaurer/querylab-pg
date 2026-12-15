@@ -15,9 +15,11 @@ export async function checks(
   reads = sql,
   list = cases,
   unordered: string[] = [],
+  guard?: () => void,
 ) {
   const out: Record<string, { count: number; digest: string }> = {};
   for (const t of list) {
+    guard?.();
     const r = await query(c, t, reads);
     const fields = r.fields.map((f) => [f.name, f.dataTypeID]);
     check(

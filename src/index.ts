@@ -30,6 +30,9 @@ export interface Job {
   artifact?: string;
 }
 type Outputs = {
+  validate_candidate: Awaited<
+    ReturnType<typeof import("./rewrite.js").validateCandidate>
+  >;
   inspect_lab: {
     lab: string;
     fixture: string;
