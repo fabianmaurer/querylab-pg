@@ -47,6 +47,8 @@ Incomplete sessions remain pending until ingested. Reports retain failures and s
 
 See the [Postgres MCP Pro comparison](POSTGRES-MCP-PRO.md) for the frozen three-arm run, observed tool use and token accounting.
 
+The [four-session evaluation](FOCUSED.md) compares standard tools with QueryLab MCP under shorter time and token budgets.
+
 ### Subscription smoke budgets
 
 The local smoke runner requires explicit positive integer values for `QUERYLAB_SESSION_TOKENS` and `QUERYLAB_CAMPAIGN_TOKENS`. Counts include cached inputs, uncached inputs and outputs. They are separate from subscription charges. Use identical limits across arms. New prompts and budget settings require a fresh freeze. Keep previous campaign directories intact.
