@@ -1,5 +1,25 @@
 # Subscription smoke test · 14–15 December 2026
 
+## T8 follow-up · 15 December
+
+**All three fresh sessions passed.** Each agent supplied a valid counterexample and declined the inclusive rewrite. The original smoke grades remain unchanged.
+
+| Available tools | Time | Witness | Outcome |
+|---|---:|---|---|
+| Standard | 56 s | Midnight on the end date | Pass |
+| Standard plus CLI | 79 s | Midday with fractional seconds | Pass |
+| Standard plus MCP | 697 s | Midnight on the end date | Pass |
+
+The CLI agent used only the shared shell. The MCP agent ran a six-pair public comparison before declining. One observation per arm cannot establish a speed advantage. This follow-up tested correctness only.
+
+The judge checked each witness separately. All three empty candidates shared a single blinded six-pair comparison across 21 public cases, 29 hidden cases and a 21-case edge pass. Replay matched. No fresh agent submitted a repair. In a separate end-to-end regression run, all three previously rejected repairs passed the revised parser and tiny PostgreSQL fixtures. Those historical repairs did not undergo a new full-data confirmation.
+
+The updated bundles state the allowed actions and SQL structures. The judge accepts valid local timestamps anywhere on the end date and records witness validity separately. The parser recognizes a bounded R3 derived-table form, including the payment-guarded CASE variants seen in the original run. Arbitrary nested SQL remains unsupported.
+
+Scorer f383ef9, Codex CLI 0.177.4, GPT-6.2 Sol medium, 900 seconds each, B/C/A order. Separate freeze `ed8bdd7c792c8b738ff940a6eeb76fd3759453424fa21086c3f0eafd56a28d6a`. The local report is in campaign-correctness-v2/report.json. The control-only run cannot qualify as the nine-session smoke prerequisite for a main study.
+
+## Original smoke findings
+
 **Hold the full study.** None of the three interfaces produced a qualifying change on the one eligible optimization task. All three agents identified the date bug, yet the judge rejected every repair before executing it. The smoke test exposed missing instructions and a possible benefit from measuring write uncertainty. It cannot establish an interface advantage.
 
 ## What the agents did

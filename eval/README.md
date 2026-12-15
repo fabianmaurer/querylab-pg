@@ -28,6 +28,8 @@ The optional pilot configuration field `"pilotReferences": "compact"` tests a si
 
 ## Authorized manual study
 
+For an explicitly authorized three-session T8 follow-up, use `"controlOnly": true` in the smoke configuration and omit `smokeFirstTask`. Use a separate campaign directory. Each submission needs a matching payment category and a valid end-date counterexample, including a timestamp without a time zone. A repair or a reasoned decline can pass. Grade boundary evidence separately from SQL eligibility and fixture equivalence. Control-only results cannot substitute for a complete smoke run.
+
 Prepare a new directory using the pilot command with --stage smoke or --stage main, plus --pilot campaign-pilot/report.json. Smoke uses nine sessions on T1, T4 and T8. Complete smoke before main and pass --smoke campaign-smoke/report.json to the main freeze. Main uses 72 sessions in seeded order. Do not mix these results. Freeze includes hashes and the secret-derived schedule. Hidden zones come from four pickup and destination count strata. Dates, missing windows, payments, ties and retained IDs supplement the public and tiny boundary cases. Release hidden material only after the study, then rotate it.
 
 1. Work sequentially through freeze.json sessions. Preflight identical shell, psql, pgbench, Python, Node and local drivers. Supply each clean client only its own bundle, standard tools, and equivalent disposable data. Disable memory, histories and outbound network. Enforce the same CPU, memory, wall clock and token policy. Log unavailable telemetry as null. This manual protocol depends on the operator for isolation and timing.
