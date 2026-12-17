@@ -9,6 +9,74 @@ import {
   type Operation,
 } from "./api.js";
 import { ready } from "./jobs.js";
+import {
+  checkRewrite,
+  describeSuite,
+  rewriteSchema,
+  suiteError,
+  type Suite,
+} from "./suite.js";
+import { z } from "zod";
+
+export async function serveSuite(suite: Suite) {
+  const server = new McpServer({ name: "querylab-review", version: "0.1.0" });
+  const controller = new AbortController();
+  server.server.onclose = () => controller.abort();
+  const response = (data: Record<string, unknown>, isError = false) => ({
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
+    structuredContent: data,
+    isError,
+  });
+  let busy = false;
+  const metadata = describeSuite(suite);
+  const serialized = JSON.stringify(metadata);
+  server.registerTool(
+    "inspect_suite",
+    {
+      description:
+        "Inspect the baseline, fixture schema and cases before rewriting. For a large suite concatenate jsonFragment values using nextOffset.",
+      inputSchema: z.strictObject({
+        offset: z.number().int().min(0).optional(),
+      }),
+    },
+    async ({ offset = 0 }) => {
+      if (Buffer.byteLength(serialized) < 3000) return response(metadata);
+      if (offset >= serialized.length)
+        return response({ error: "INVALID_SPEC" }, true);
+      const end = offset + 700;
+      return response({
+        jsonFragment: serialized.slice(offset, end),
+        ...(end < serialized.length ? { nextOffset: end } : {}),
+      });
+    },
+  );
+  server.registerTool(
+    "check_rewrite",
+    {
+      description:
+        "Compare a proposed SELECT with the fixed baseline on disposable PostgreSQL. Returns the first mismatch or number of matching fixture checks. No performance claim. Preserve app-qualified tables and parameter numbers.",
+      inputSchema: rewriteSchema,
+    },
+    async ({ sql }, extra) => {
+      if (busy) return response({ error: "LAB_BUSY" }, true);
+      busy = true;
+      try {
+        return response(
+          await checkRewrite(
+            suite,
+            sql,
+            AbortSignal.any([controller.signal, extra.signal]),
+          ),
+        );
+      } catch (err) {
+        return response({ error: suiteError(err) }, true);
+      } finally {
+        busy = false;
+      }
+    },
+  );
+  await server.connect(new StdioServerTransport());
+}
 export async function serve(scope: string) {
   ready(scope);
   const server = new McpServer({ name: "querylab", version: "0.1.0" });

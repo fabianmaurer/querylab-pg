@@ -5,6 +5,13 @@ import { compare, directory } from "./report.js";
 import { existsSync, readdirSync } from "node:fs";
 import { workload } from "./workload.js";
 export { doctor } from "./postgres.js";
+export {
+  checkRewrite,
+  prepareSuite,
+  describeSuite,
+  suiteSchema,
+  type Suite,
+} from "./suite.js";
 import { call as dispatch, schemas, type Operation } from "./api.js";
 import type { z } from "zod";
 export { schemas, type Operation };

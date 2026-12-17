@@ -1,5 +1,7 @@
 {
   "name": "querylab-pg",
+  "description": "Check PostgreSQL query rewrites against project fixtures and find counterexamples with a local MCP server, CLI and TypeScript API.",
+  "keywords": ["postgresql", "mcp", "sql", "regression-testing", "query-optimization"],
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -20,6 +22,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write src tests",
     "lint": "tsc --noEmit && prettier --check src tests",
@@ -32,6 +35,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/pg": "^8.23.1",
     "libpg-query": "^18.3.0",
     "pg": "^8.23.1",
     "pg-copy-streams": "^7.0.0",
@@ -39,7 +43,6 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "@types/pg": "^8.23.1",
     "@types/pg-copy-streams": "^1.2.5",
     "prettier": "^3.10.2",
     "typescript": "^7.0.2",

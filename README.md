@@ -1,8 +1,52 @@
-# QueryLab
+# QueryLab for PostgreSQL
 
-Measure a PostgreSQL change on disposable local copies before deciding whether to ship it. The CLI, JS API and local stdio MCP server use the same engine. No AI account is needed. Exports are for review only.
+**Find the test case that breaks a SQL rewrite before merging it.** Give your coding agent a baseline SELECT, a few synthetic rows and the parameters your application uses. QueryLab checks the proposed query on disposable PostgreSQL 17 and reports the first difference. Commit the same fixture and run it from CI. No database URL, hosted service or AI account is required.
 
-## Quick start
+For example, switching a LEFT JOIN to an INNER JOIN looks safe when every customer has an order. QueryLab can omit each input row in turn. Removing the first order exposes the missing customer, even though both queries pass on the original data.
+
+## Try a project check
+
+Use Node 24 and Docker with local Linux containers. The project checker uses one CPU and 768 MiB of database memory. Allow at least 8 GiB of free disk space. From a source checkout, install and build once with `npm ci` and `npm run build`. To test the installable package locally, run `npm pack` and then `npm install --save-dev /path/to/querylab-pg-0.1.0.tgz` in a private consumer project.
+
+~~~sh
+docker pull postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+npx --no-install querylab init
+npx --no-install querylab check --suite querylab-example/suite.json --file querylab-example/broken.sql
+npx --no-install querylab check --suite querylab-example/suite.json --file querylab-example/rewrite.sql
+~~~
+
+The first check deliberately fails on case `january` after omitting row 1 of `app.orders` (two expected rows, one actual). The second passes all 12 comparisons. From the repository replace `npx --no-install querylab` with `node dist/cli.js`. The command exits with **0** for a match, **1** for a mismatch and **2** for an invalid suite, unsupported query or runtime error. Use the corrected command in a CI job with Docker and the pinned image available.
+
+### Connect a coding agent
+
+Adapt [mcp.json](examples/orders/mcp.json) to absolute paths. Set the working directory to a private, writable folder. The server loads the suite once at startup. Restart it after editing the fixture. The only tools exposed in this mode are `inspect_suite` and `check_rewrite`. A prompt to try is
+
+> Read the orders suite. Check broken.sql using check_rewrite and explain the counterexample. Repair the SQL while preserving every customer, then verify the repair against all cases.
+
+The agent supplies the SQL text through `{"sql":"SELECT ..."}`. It cannot select a fixture path, supply DDL or open a database connection through these tools. Each check starts and removes its own container. No container stays running between checks. If interrupted during cleanup, inspect `querylab cleanup` and use `querylab cleanup --select NAME` for the affected lab.
+
+### Bring your own example
+
+Start from [suite.json](examples/orders/suite.json). Define tables with named, typed columns and arrays of rows in column order. Supply one baseline query and named parameter sets. Use `values: []` for queries without parameters. The JS API accepts the same fixture object.
+
+~~~js
+import { checkRewrite } from 'querylab-pg'
+import { readFileSync } from 'node:fs'
+const suite = JSON.parse(readFileSync('querylab-example/suite.json', 'utf8'))
+const result = await checkRewrite(suite, readFileSync('querylab-example/rewrite.sql', 'utf8'))
+if (!result.valid) console.error(result.case, result.omitted, result.difference)
+~~~
+
+- Choose `ordered` for exact row order and give both queries a deterministic ORDER BY with tie-breakers. Choose `multiset` to ignore ordering and preserve duplicate counts. Both compare column names, PostgreSQL type IDs, nulls and exact text values. Formatting differences such as numeric scale can matter.
+- Set `removeOne` to true to try every single-row omission after the original cases. Row numbers start at 1 within each table. These probes are synthetic. They may break application constraints such as foreign keys. Disable them when those states are impossible.
+- Use synthetic data only. The agent sees the baseline SQL, schema and case names. Fixture rows and bound parameters are omitted from inspection. `showValues: true` includes a preview of the first differing cell. Even without previews, repeated checks can reveal information through result differences.
+- Use lowercase identifiers starting with a letter, up to 48 characters including digits and underscores. Supported types are integer, bigint, numeric, text, boolean, date, timestamp, timestamptz and uuid. Use strings for exact decimals, large integers and timestamps. Supply explicit dates and time zones. PostgreSQL runs in UTC.
+- Use one SELECT with explicit columns from `app.table_name`. The subset includes inner and left joins with ON, WHERE, DISTINCT, grouping, HAVING, ORDER BY, LIMIT, simple comparisons, arithmetic, NULL tests, COALESCE, count, sum, min, max, avg, lower, upper, length and abs. Use contiguous parameters starting at `$1`. No general SQL execution, CTEs, subqueries, window functions, SELECT * or arbitrary functions.
+- Keep fixtures small. Limits include 1 MiB JSON, eight tables, 32 columns and 1,000 rows per table, three joined relations with a maximum product of 100,000 rows, 32 cases, 16 parameters, 128 total comparisons, 8,192 SQL characters and 10,000 result rows per query. The default result byte limit is 1 MiB.
+
+A passing check covers only the tested inputs. Project mode checks correctness. The separate benchmarking workflow below measures physical index and rewrite performance on the bundled workload.
+
+## Benchmark quick start
 
 Use Node 24, npm and a local Docker Engine with Linux containers. Node 22.18 also runs the development build. Allow two CPUs, 3 GiB DB memory and at least 8 GiB free on the host and Docker volume. The first download needs network access. The fixture and image caches support offline trials afterward.
 

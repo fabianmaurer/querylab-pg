@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { constants, copyFileSync, mkdirSync, existsSync } from "node:fs";
 import {
   createLab,
   stopLab,
@@ -10,11 +11,24 @@ import {
   prepare,
   type Operation,
 } from "./index.js";
-import { check, load, name } from "./core.js";
-import { serve } from "./mcp.js";
+import { check, load, name, read } from "./core.js";
+import { serve, serveSuite } from "./mcp.js";
+import { checkRewrite, prepareSuite, suiteError } from "./suite.js";
 import { call, safe, schemas } from "./api.js";
 import { z } from "zod";
 async function main() {
+  if (!process.argv[2] || ["--help", "-h"].includes(process.argv[2])) {
+    console.log(`QueryLab · local PostgreSQL checks
+  querylab doctor
+  querylab init
+  querylab check --suite fixture.json --file rewrite.sql
+  querylab mcp --suite fixture.json
+  querylab demo --fixture tiny
+  querylab mcp --lab NAME
+  querylab cleanup
+Use a private working directory. See README for the fixture format and benchmark commands.`);
+    return;
+  }
   const { positionals, values: v } = parseArgs({
     allowPositionals: true,
     options: {
@@ -25,6 +39,7 @@ async function main() {
       ),
       json: { type: "boolean" },
       compact: { type: "boolean" },
+      suite: { type: "string" },
       "wait-ms": { type: "string" },
       indexed: { type: "boolean" },
     } as any,
@@ -34,6 +49,28 @@ async function main() {
     experimentId = v.experiment,
     candidateId = v.candidate,
     jobId = v.job;
+  if (v.suite !== undefined || op === "check") {
+    try {
+      check(
+        !!v.suite && !labId && (op === "mcp" || (op === "check" && v.file)),
+        "INVALID_SPEC",
+      );
+      const suite = await prepareSuite(load(v.suite));
+      if (op === "mcp") return await serveSuite(suite);
+      return await checkRewrite(suite, read(v.file));
+    } catch (error) {
+      process.exitCode = 2;
+      console.error(
+        JSON.stringify({
+          error:
+            error instanceof Error && error.message === "INVALID_SPEC"
+              ? "Use check --suite fixture.json --file rewrite.sql or mcp --suite fixture.json"
+              : suiteError(error),
+        }),
+      );
+      return;
+    }
+  }
   check(
     v.profile === undefined || op === "experiment create",
     "INVALID_SPEC --profile applies to experiment create",
@@ -41,6 +78,35 @@ async function main() {
   if (positionals[0] === "eval")
     return (await import("./eval.js")).evaluate(positionals[1], v);
   switch (op) {
+    case "init": {
+      if (existsSync("querylab-example")) {
+        process.exitCode = 1;
+        console.error(
+          JSON.stringify({
+            error:
+              "querylab-example already exists. Choose a new working directory.",
+          }),
+        );
+        return;
+      }
+      mkdirSync("querylab-example");
+      for (const file of [
+        "suite.json",
+        "broken.sql",
+        "rewrite.sql",
+        "mcp.json",
+      ])
+        copyFileSync(
+          new URL("../examples/orders/" + file, import.meta.url),
+          "querylab-example/" + file,
+          constants.COPYFILE_EXCL,
+        );
+      return {
+        directory: "querylab-example",
+        check:
+          "querylab check --suite querylab-example/suite.json --file querylab-example/rewrite.sql",
+      };
+    }
     case "neutral":
       return (await import("./neutral.js")).neutral(name.parse(labId));
     case "doctor":
@@ -137,5 +203,5 @@ try {
             : safe(e),
     }),
   );
-  process.exitCode = 1;
+  process.exitCode = process.argv[2] === "check" ? 2 : 1;
 }

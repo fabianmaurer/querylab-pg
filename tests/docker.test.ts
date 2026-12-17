@@ -20,6 +20,151 @@ const run = (...args: string[]) =>
   );
 const example = (n: string) =>
   JSON.parse(readFileSync("examples/" + n + ".json", "utf8"));
+test("project fixture from installed CLI through MCP and CI, including a hidden join regression", async () => {
+  const dir = join(cwd, run("init").directory);
+  const suite = join(dir, "suite.json");
+  const sql = (name: string) => readFileSync(join(dir, name + ".sql"), "utf8");
+  const check = (name: string) =>
+    spawnSync(
+      process.execPath,
+      [cli, "check", "--suite", suite, "--file", join(dir, name + ".sql")],
+      { cwd, encoding: "utf8" },
+    );
+  const original = readFileSync(suite, "utf8");
+  expect(spawnSync(process.execPath, [cli, "init"], { cwd }).status).toBe(1);
+  expect(readFileSync(suite, "utf8")).toBe(original);
+  const client = new Client({ name: "suite-test", version: "1" });
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [cli, "mcp", "--suite", suite],
+        cwd,
+      }),
+    );
+    expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
+      "check_rewrite",
+      "inspect_suite",
+    ]);
+    const meta = await client.callTool({
+      name: "inspect_suite",
+      arguments: {},
+    });
+    expect(meta.structuredContent).toMatchObject({
+      cases: ["january", "quarter"],
+      removeOne: true,
+    });
+    expect(JSON.stringify(meta)).not.toContain("2025-01-03");
+    const call = (sql: string) =>
+      client.callTool({ name: "check_rewrite", arguments: { sql } });
+    for (const query of [
+      sql("broken") + " DROP TABLE app.orders",
+      "SELECT count(*) FROM pg_catalog.pg_class WHERE oid=$1 ORDER BY 1",
+      "SELECT pg_sleep($1) FROM app.orders ORDER BY 1",
+      "WITH x AS (DELETE FROM app.orders) SELECT id FROM app.orders WHERE id=$1 ORDER BY id",
+      "SELECT id INTO temp FROM app.orders WHERE id=$1 ORDER BY id",
+      "SELECT id FROM app.orders WHERE id=$1 ORDER BY id FOR UPDATE",
+      "SELECT id FROM app.orders WHERE id=$1 ORDER BY id USING OPERATOR(pg_catalog.<)",
+      "SELECT id FROM app.orders WHERE id=$1",
+    ])
+      expect((await call(query)).isError, query).toBe(true);
+    const broken = await call(sql("broken"));
+    expect(broken.structuredContent).toMatchObject({
+      valid: false,
+      case: "january",
+      checked: 7,
+      planned: 12,
+      omitted: { table: "app.orders", row: 1 },
+      difference: { kind: "row_count", expectedRows: 2, actualRows: 1 },
+    });
+    expect(broken.structuredContent!.difference).not.toHaveProperty("expected");
+    const fixed = await call(sql("rewrite"));
+    expect(fixed.structuredContent).toMatchObject({
+      valid: true,
+      checked: 12,
+      planned: 12,
+    });
+    const cliResult = check("rewrite");
+    expect(cliResult.status, cliResult.stderr).toBe(0);
+    expect(JSON.parse(cliResult.stdout)).toEqual(fixed.structuredContent);
+    const invalid = check("broken");
+    expect(invalid.status).toBe(1);
+    expect(JSON.parse(invalid.stdout)).toEqual(broken.structuredContent);
+  } finally {
+    await client.close();
+  }
+  const fixture = {
+    baseline:
+      "SELECT sku FROM app.items WHERE units >= $1::integer ORDER BY sku",
+    tables: [
+      {
+        name: "items",
+        columns: [
+          { name: "sku", type: "text" },
+          { name: "units", type: "integer" },
+        ],
+        rows: [
+          ["one", 1],
+          ["two", 2],
+          ["two", 2],
+          [null, 1],
+        ],
+      },
+    ],
+    cases: [{ name: "stock", values: [1] }],
+    order: "multiset",
+  };
+  writeFileSync(suite, JSON.stringify(fixture));
+  const review = (text: string) => {
+    writeFileSync(join(dir, "review.sql"), text);
+    return check("review");
+  };
+  expect(review(fixture.baseline + " DESC").status).toBe(0);
+  expect(
+    JSON.parse(
+      review(fixture.baseline.replace("SELECT", "SELECT DISTINCT")).stdout,
+    ),
+  ).toMatchObject({
+    valid: false,
+    difference: { expectedRows: 4, actualRows: 3 },
+  });
+  const wrong = review("SELECT id FROM app.items WHERE units >= $1::integer");
+  expect(wrong.status).toBe(2);
+  expect(wrong.stderr).toContain("UNSUPPORTED_SQL");
+  writeFileSync(
+    suite,
+    JSON.stringify({ ...fixture, order: "ordered", showValues: true }),
+  );
+  expect(JSON.parse(review(fixture.baseline + " DESC").stdout)).toMatchObject({
+    valid: false,
+    difference: {
+      kind: "value_or_order",
+      position: 1,
+      column: "sku",
+      expected: "one",
+      actual: null,
+    },
+  });
+  writeFileSync(
+    suite,
+    JSON.stringify({
+      ...fixture,
+      baseline: "SELECT units FROM app.items",
+      cases: [{ name: "all", values: [] }],
+    }),
+  );
+  expect(
+    JSON.parse(review("SELECT units::bigint AS units FROM app.items").stdout),
+  ).toMatchObject({
+    valid: false,
+    difference: {
+      kind: "columns",
+      expected: ["units", 23],
+      actual: ["units", 20],
+    },
+  });
+  expect(run("cleanup")).toEqual([]);
+}, 240000);
 test("disposable tiny demo", () => {
   let r = run("demo", "--fixture", "tiny");
   expect(r.arms[0].count).toBe(50);

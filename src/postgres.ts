@@ -181,6 +181,7 @@ export async function create(
   kind = "tiny",
   indexed = false,
   profile?: Profile,
+  bootstrap?: (c: pg.Client) => Promise<void>,
 ) {
   const file = labPath(lab);
   let prev;
@@ -312,6 +313,11 @@ export async function create(
       await c.query("REVOKE ALL ON DATABASE base FROM PUBLIC");
     });
     await using(l, "base", async (c) => {
+      if (bootstrap) {
+        await c.query("REVOKE ALL ON SCHEMA public FROM PUBLIC");
+        await bootstrap(c);
+        return;
+      }
       l.meta = await populate(c, kind);
       if (comparison) {
         await c.query(

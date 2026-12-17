@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "querylab": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/node_modules/querylab-pg/dist/cli.js",
+        "mcp",
+        "--suite",
+        "/absolute/path/to/orders/suite.json"
+      ],
+      "cwd": "/absolute/path/to/private-workspace"
+    }
+  }
+}
