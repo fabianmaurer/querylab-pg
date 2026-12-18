@@ -15,10 +15,10 @@ Consider a report that counts each customer's orders. Replacing a `LEFT JOIN` wi
 
 Use Node.js 22.18 or newer (24 recommended), npm and local Docker with Linux containers. The project checker uses one CPU and 768 MiB of database memory. Allow 8 GiB of free space on the host and Docker volume. No database URL, hosted service, Python or AI account is needed for project checks.
 
-Before the first release, follow the [source instructions](#troubleshooting) or install a locally built archive with `npm install --save-dev ./querylab-pg-0.1.0.tgz`. Use the registry command below once the [GitHub release](https://github.com/fabianmaurer/querylab-pg/releases) confirms availability.
+Before the first release, follow the [source instructions](#troubleshooting) or install a locally built archive with `npm install --save-dev ./querylab-mcp-0.1.0.tgz`. Use the registry command below once the [GitHub release](https://github.com/fabianmaurer/querylab-pg/releases) confirms availability.
 
 ~~~sh
-npm install --save-dev querylab-pg
+npm install --save-dev querylab-mcp
 docker pull postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
 npx --no-install querylab init
 npx --no-install querylab check --suite querylab-example/suite.json --file querylab-example/rewrite.sql
@@ -61,7 +61,7 @@ Copy the generated `querylab-example/mcp.json` into your client's MCP configurat
     "querylab": {
       "command": "node",
       "args": [
-        "/work/shop/node_modules/querylab-pg/dist/cli.js",
+        "/work/shop/node_modules/querylab-mcp/dist/cli.js",
         "mcp", "--suite", "/work/shop/querylab-example/suite.json"
       ],
       "cwd": "/work/shop"
@@ -108,7 +108,7 @@ The JavaScript API runs the same check.
 
 ~~~js
 import { readFileSync } from 'node:fs'
-import { checkRewrite } from 'querylab-pg'
+import { checkRewrite } from 'querylab-mcp'
 
 const read = file => readFileSync('querylab-example/' + file, 'utf8')
 const result = await checkRewrite(JSON.parse(read('suite.json')), read('rewrite.sql'))

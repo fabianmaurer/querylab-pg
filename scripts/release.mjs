@@ -14,7 +14,7 @@ const tag = "v" + version;
 const channel = version.includes("-") ? "next" : "latest";
 const [action, folder] = process.argv.slice(2);
 assert.equal(guard, true, "Keep the checkout private");
-assert.equal(name, "querylab-pg");
+assert.equal(name, "querylab-mcp");
 assert.equal(repository.url, "git+https://github.com/" + repo + ".git");
 assert.match(
   version,

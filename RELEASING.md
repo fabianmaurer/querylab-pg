@@ -23,7 +23,7 @@ npm whoami --registry=https://registry.npmjs.org/
 Compare the digest with the run summary. For the first stable release, stage those exact bytes.
 
 ~~~sh
-npx --yes --package=npm@11.15.0 npm stage publish ./verified/querylab-pg-0.1.0.tgz --registry=https://registry.npmjs.org/ --access public --tag latest --ignore-scripts
+npx --yes --package=npm@11.15.0 npm stage publish ./verified/querylab-mcp-0.1.0.tgz --registry=https://registry.npmjs.org/ --access public --tag latest --ignore-scripts
 ~~~
 
 Use `npm.cmd` and `npx.cmd` if PowerShell blocks scripts. Keep browser sign-in, tokens and second factors private. Continue to approval and finalization below.
