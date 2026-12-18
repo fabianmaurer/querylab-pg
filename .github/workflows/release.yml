@@ -1,0 +1,98 @@
+name: Release QueryLab
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Dry run builds and tests. Stage and finalize use that exact artifact."
+        type: choice
+        options: [dry-run, stage, finalize]
+        default: dry-run
+        required: true
+      version:
+        description: "Exact version from package.json, without v"
+        required: true
+        type: string
+      build_run:
+        description: "Successful master dry-run ID for stage or finalize"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: querylab-release
+  cancel-in-progress: false
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+jobs:
+  dry-run:
+    if: inputs.operation == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QUERYLAB_PROFILE: background
+      VITEST_MAX_WORKERS: 1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: docker pull postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      - run: npm run release:dry-run
+      - id: bundle
+        run: |
+          set -euo pipefail
+          builds=(release-output/verified-*)
+          [[ ${#builds[@]} -eq 1 ]]
+          dir="${builds[0]}"
+          node scripts/release.mjs verify "$dir"
+          echo "folder=$dir" >> "$GITHUB_OUTPUT"
+          npm install -g npm@11.15.0 --ignore-scripts
+          npm stage publish ./release-output/verified-*/*.tgz --dry-run --offline --ignore-scripts --access public --tag "$(node -p "process.env.RELEASE_VERSION.includes('-') ? 'next' : 'latest'")"
+          cat release-output/verified-*/release.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: verified-package
+          path: ${{ steps.bundle.outputs.folder }}/
+          if-no-files-found: error
+          retention-days: 30
+  stage:
+    if: inputs.operation == 'stage' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verified-package
+        with:
+          run: ${{ inputs.build_run }}
+          token: ${{ github.token }}
+      - run: npm install -g npm@11.15.0 --ignore-scripts
+      - run: node scripts/release.mjs stage verified
+  finalize:
+    if: inputs.operation == 'finalize' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verified-package
+        with:
+          run: ${{ inputs.build_run }}
+          token: ${{ github.token }}
+      - run: node scripts/release.mjs finalize verified
+        env:
+          GH_TOKEN: ${{ github.token }}

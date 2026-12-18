@@ -9,6 +9,7 @@ import {
   type Operation,
 } from "./api.js";
 import { ready } from "./jobs.js";
+import { version } from "./core.js";
 import {
   checkRewrite,
   describeSuite,
@@ -19,7 +20,7 @@ import {
 import { z } from "zod";
 
 export async function serveSuite(suite: Suite) {
-  const server = new McpServer({ name: "querylab-review", version: "0.1.0" });
+  const server = new McpServer({ name: "querylab-review", version });
   const controller = new AbortController();
   server.server.onclose = () => controller.abort();
   const response = (data: Record<string, unknown>, isError = false) => ({
@@ -79,7 +80,7 @@ export async function serveSuite(suite: Suite) {
 }
 export async function serve(scope: string) {
   ready(scope);
-  const server = new McpServer({ name: "querylab", version: "0.1.0" });
+  const server = new McpServer({ name: "querylab", version });
   for (const op of Object.keys(schemas) as Operation[]) {
     server.registerTool(
       op,

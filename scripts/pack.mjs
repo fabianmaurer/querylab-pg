@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  cpSync,
+  mkdirSync,
+  copyFileSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -9,12 +18,41 @@ const npm = (args, cwd = process.cwd()) =>
     cwd,
     encoding: "utf8",
   });
-const [tar] = JSON.parse(npm(["pack", "--json", "--pack-destination", root]));
+const release = process.argv[2] === "--release";
+const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+let source = process.cwd();
+if (release) {
+  assert.equal(manifest.private, true);
+  source = join(root, "package-source");
+  mkdirSync(source);
+  for (const path of [
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "BENCHMARKS.md",
+    "examples",
+    "fixtures",
+    "dist",
+    "eval",
+  ])
+    cpSync(path, join(source, path), { recursive: true });
+  const { private: guard, scripts, devDependencies, ...publishable } = manifest;
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify(publishable, null, 2) + "\n",
+  );
+}
+const [tar] = JSON.parse(
+  npm(["pack", "--json", "--pack-destination", root], source),
+);
+assert.equal(tar.name, manifest.name);
+assert.equal(tar.version, manifest.version);
 const files = new Set(tar.files.map((f) => f.path));
 for (const required of [
   "package.json",
   "README.md",
   "LICENSE",
+  "CHANGELOG.md",
   "BENCHMARKS.md",
   "dist/index.js",
   "dist/index.d.ts",
@@ -29,7 +67,7 @@ for (const required of [
 for (const item of tar.files) {
   assert.match(
     item.path,
-    /^(dist\/\w+\.(js|d\.ts)$|examples\/.+\.(json|sql)$|eval\/.+\.(md|example\.json)$|fixtures\/.+\.(json|sql|md|py)$|README\.md$|BENCHMARKS\.md$|LICENSE$|package\.json$)/,
+    /^(dist\/\w+\.(js|d\.ts)$|examples\/.+\.(json|sql)$|eval\/.+\.(md|example\.json)$|fixtures\/.+\.(json|sql|md|py)$|README\.md$|BENCHMARKS\.md$|CHANGELOG\.md$|LICENSE$|package\.json$)/,
   );
   assert.doesNotMatch(
     item.path,
@@ -67,6 +105,16 @@ const packed = join(root, "node_modules/querylab-pg/dist/cli.js");
 const installed = (file) =>
   readFileSync(join(root, "node_modules/querylab-pg", file), "utf8");
 assert.equal(JSON.parse(installed("package.json")).license, "MIT");
+assert.equal(
+  JSON.parse(installed("package.json")).private,
+  release ? undefined : true,
+);
+assert.equal(
+  execFileSync(process.execPath, [packed, "--version"], {
+    encoding: "utf8",
+  }).trim(),
+  manifest.version,
+);
 assert.equal(installed("LICENSE"), readFileSync("LICENSE", "utf8"));
 for (const file of files) {
   const contents = installed(file);
@@ -131,3 +179,28 @@ console.log(
   "files",
   tar.integrity,
 );
+if (release) {
+  const file = join(root, tar.filename);
+  const integrity =
+    "sha512-" +
+    createHash("sha512").update(readFileSync(file)).digest("base64");
+  assert.equal(integrity, tar.integrity);
+  const output = mkdtempSyncInReleaseDir();
+  copyFileSync(file, join(output, tar.filename));
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+  writeFileSync(
+    join(output, "release.json"),
+    JSON.stringify(
+      { name: tar.name, version: tar.version, commit, integrity },
+      null,
+      2,
+    ) + "\n",
+  );
+  console.log("Verified dry-run artifact", output);
+}
+function mkdtempSyncInReleaseDir() {
+  mkdirSync("release-output", { recursive: true });
+  return mkdtempSync(join("release-output", "verified-"));
+}

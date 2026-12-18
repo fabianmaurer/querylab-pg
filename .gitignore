@@ -8,3 +8,4 @@ runs/
 .venv/
 campaign*/
 *.part
+release-output/

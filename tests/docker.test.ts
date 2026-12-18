@@ -13,6 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 const cli = resolve(process.env.PACKED || "dist/cli.js");
+const version = JSON.parse(readFileSync("package.json","utf8")).version;
 const cwd = mkdtempSync(join(tmpdir(), "QueryLab spaces "));
 const run = (...args: string[]) =>
   JSON.parse(
@@ -42,6 +43,7 @@ test("project fixture from installed CLI through MCP and CI, including a hidden 
         cwd,
       }),
     );
+    expect(client.getServerVersion()?.version).toBe(version);
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
       "check_rewrite",
       "inspect_suite",
@@ -181,6 +183,7 @@ test("official client, negative controls, fresh trials, reconnect, CLI parity an
     await client.connect(
       new StdioClientTransport({ command: process.execPath, args, cwd }),
     );
+    expect(client.getServerVersion()?.version).toBe(version);
     expect((await client.listTools()).tools.length).toBeGreaterThanOrEqual(8);
   }
   const send = async (name: string, args: any) =>

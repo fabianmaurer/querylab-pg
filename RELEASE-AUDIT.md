@@ -23,4 +23,4 @@ These are local Windows checks with Linux database containers. The content scan 
 
 ## Before publication
 
-Confirm the publisher account and intended name. Once publication is explicitly approved, remove the private flag, change the README install command to the registry form, rebuild, and repeat the packed checks on the final bytes. Preserve the tested local candidate separately. GitHub publication is a separate decision.
+This audit records an earlier private build. Follow [the release process](RELEASING.md) to test and promote a new archive. Keep the checkout private and obtain explicit approval before public staging.
