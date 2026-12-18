@@ -3,6 +3,7 @@
   "description": "Check PostgreSQL query rewrites against project fixtures and find counterexamples with a local MCP server, CLI and TypeScript API.",
   "keywords": ["postgresql", "mcp", "sql", "regression-testing", "query-optimization"],
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,6 +15,8 @@
   "exports": "./dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
+    "LICENSE",
+    "BENCHMARKS.md",
     "dist",
     "fixtures",
     "examples",
