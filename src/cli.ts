@@ -11,12 +11,16 @@ import {
   prepare,
   type Operation,
 } from "./index.js";
-import { check, load, name, read } from "./core.js";
+import { check, load, name, read, version } from "./core.js";
 import { serve, serveSuite } from "./mcp.js";
 import { checkRewrite, prepareSuite, suiteError } from "./suite.js";
 import { call, safe, schemas } from "./api.js";
 import { z } from "zod";
 async function main() {
+  if (process.argv[2] === "--version" || process.argv[2] === "-v") {
+    console.log(version);
+    return;
+  }
   if (!process.argv[2] || ["--help", "-h"].includes(process.argv[2])) {
     console.log(`QueryLab · local PostgreSQL checks
   querylab doctor

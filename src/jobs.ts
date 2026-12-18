@@ -21,6 +21,7 @@ import {
   fixture,
   check,
   candidateSchema,
+  version,
   sql,
   type Candidate,
 } from "./core.js";
@@ -122,7 +123,7 @@ export function experiment(
   const manifest = {
     host: { model: cpus()[0]?.model, cpus: cpus().length, memory: totalmem() },
     version: 3,
-    tool: "0.1.0",
+    tool: version,
     lab,
     created: l.created,
     sourceManifest:

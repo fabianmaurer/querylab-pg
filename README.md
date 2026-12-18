@@ -15,10 +15,10 @@ Consider a report that counts each customer's orders. Replacing a `LEFT JOIN` wi
 
 Use Node.js 22.18 or newer (24 recommended), npm and local Docker with Linux containers. The project checker uses one CPU and 768 MiB of database memory. Allow 8 GiB of free space on the host and Docker volume. No database URL, hosted service, Python or AI account is needed for project checks.
 
-Install the **local release candidate** in a private project. Adjust the tarball path to match your download.
+Before the first release, follow the [source instructions](#troubleshooting) or install a locally built archive with `npm install --save-dev ./querylab-pg-0.1.0.tgz`. Use the registry command below once the [GitHub release](https://github.com/fabianmaurer/querylab-pg/releases) confirms availability.
 
 ~~~sh
-npm install --save-dev ./querylab-pg-0.1.0.tgz
+npm install --save-dev querylab-pg
 docker pull postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
 npx --no-install querylab init
 npx --no-install querylab check --suite querylab-example/suite.json --file querylab-example/rewrite.sql
@@ -127,3 +127,5 @@ if (!result.valid) {
 ## License
 
 [MIT](LICENSE). The optional taxi benchmark downloads [NYC TLC trip records](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) separately. The package includes synthetic examples and no TLC trip data.
+
+See the [changelog](CHANGELOG.md), [contributing guide](https://github.com/fabianmaurer/querylab-pg/blob/master/CONTRIBUTING.md) and [release process](https://github.com/fabianmaurer/querylab-pg/blob/master/RELEASING.md).

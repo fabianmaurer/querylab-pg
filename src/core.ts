@@ -16,6 +16,9 @@ export const fixtureDir = fileURLToPath(
 export const read = (f: string) => readFileSync(f, "utf8"),
   load = (f: string) => JSON.parse(read(f)),
   fixture = (f: string) => read(join(fixtureDir, f));
+export const version: string = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 export const id = () => randomBytes(16).toString("hex");
 export function save(f: string, data: unknown) {
   mkdirSync(dirname(f), { recursive: true, mode: 0o700 });

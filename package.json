@@ -5,6 +5,14 @@
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fabianmaurer/querylab-pg.git"
+  },
+  "homepage": "https://github.com/fabianmaurer/querylab-pg#readme",
+  "bugs": {
+    "url": "https://github.com/fabianmaurer/querylab-pg/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"
@@ -16,6 +24,7 @@
   "types": "dist/index.d.ts",
   "files": [
     "LICENSE",
+    "CHANGELOG.md",
     "BENCHMARKS.md",
     "dist",
     "fixtures",
@@ -24,6 +33,8 @@
     "eval/*.example.json"
   ],
   "scripts": {
+    "release:check": "node scripts/release.mjs check",
+    "release:dry-run": "npm run release:check && npm run lint && npm test && npm audit && node scripts/pack.mjs --release",
     "build": "tsc",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",

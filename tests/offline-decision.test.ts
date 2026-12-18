@@ -18,6 +18,7 @@ test("isolated CLI simulation exercises confirmation, write rejection, replay, r
   const cwd = mkdtempSync(resolve(".querylab/simulation-"));
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
   cpSync("dist", join(cwd, "dist"), { recursive: true });
+  copyFileSync("package.json", join(cwd, "package.json"));
   cpSync("fixtures", join(cwd, "fixtures"), { recursive: true });
   copyFileSync("tests/simulated-postgres.mjs", join(cwd, "dist/postgres.js"));
   const cli = join(cwd, "dist/cli.js");
