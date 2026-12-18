@@ -97,13 +97,13 @@ execFileSync(
   [
     "--input-type=module",
     "-e",
-    "import {doctor} from 'querylab-pg';if(!doctor().imageReady)process.exit(1)",
+    "import {doctor} from 'querylab-mcp';if(!doctor().imageReady)process.exit(1)",
   ],
   { cwd: root },
 );
-const packed = join(root, "node_modules/querylab-pg/dist/cli.js");
+const packed = join(root, "node_modules/querylab-mcp/dist/cli.js");
 const installed = (file) =>
-  readFileSync(join(root, "node_modules/querylab-pg", file), "utf8");
+  readFileSync(join(root, "node_modules/querylab-mcp", file), "utf8");
 assert.equal(JSON.parse(installed("package.json")).license, "MIT");
 assert.equal(
   JSON.parse(installed("package.json")).private,
@@ -137,7 +137,7 @@ for (const file of files) {
 writeFileSync(
   join(root, "review.ts"),
   `
-import { checkRewrite, suiteSchema } from "querylab-pg";
+import { checkRewrite, suiteSchema } from "querylab-mcp";
 import { readFileSync } from "node:fs";
 const read = (file:string) => readFileSync("querylab-example/"+file,"utf8");
 const suite = suiteSchema.parse(JSON.parse(read("suite.json")));

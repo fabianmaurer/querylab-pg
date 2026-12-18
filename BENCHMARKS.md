@@ -126,7 +126,7 @@ The validator checks the SQL allowlist first. It builds any requested indexes on
 ## JS and local MCP
 
 ~~~js
-import {createLab, call, stopLab} from 'querylab-pg'
+import {createLab, call, stopLab} from 'querylab-mcp'
 await createLab('sandbox', 'tiny')
 try {
   console.log(await call('inspect_lab', {labId:'sandbox'}))
