@@ -1,6 +1,8 @@
-# QueryLab for PostgreSQL
+# QueryLab · PostgreSQL MCP server for SQL regression testing
 
-**Find a counterexample to a SQL rewrite before you merge it.** QueryLab runs the original and proposed queries against the same synthetic data in disposable PostgreSQL 17. Use the local MCP server while coding, then run the same check in CI.
+**Will this optimized SQL query return the same rows?** QueryLab lets coding agents compare a PostgreSQL SELECT rewrite with a fixed baseline on synthetic fixtures. It runs both queries in disposable PostgreSQL 17 and reports the first counterexample. No production database credentials are needed.
+
+For a **SQL rewrite review**, connect the [stdio MCP server](#connect-via-mcp) to a project suite. Call `inspect_suite` to verify the baseline, then `check_rewrite` with the candidate SQL. A pass establishes agreement on tested inputs only. For **index performance** and write overhead on the bundled taxi workload, use the [benchmark guide](BENCHMARKS.md).
 
 Consider a report that counts each customer's orders. Replacing a `LEFT JOIN` with an `INNER JOIN` passes the sample when every customer has an order. QueryLab can remove one row at a time. Take away the only qualifying order for a customer and the rewritten report silently loses that customer.
 
@@ -15,7 +17,7 @@ Consider a report that counts each customer's orders. Replacing a `LEFT JOIN` wi
 
 Use Node.js 22.18 or newer (24 recommended), npm and local Docker with Linux containers. The project checker uses one CPU and 768 MiB of database memory. Allow 8 GiB of free space on the host and Docker volume. No database URL, hosted service, Python or AI account is needed for project checks.
 
-Before the first release, follow the [source instructions](#troubleshooting) or install a locally built archive with `npm install --save-dev ./querylab-mcp-0.1.0.tgz`. Use the registry command below once the [GitHub release](https://github.com/fabianmaurer/querylab-pg/releases) confirms availability.
+Run these commands in a project directory. The npm package is `querylab-mcp` and the executable is `querylab`.
 
 ~~~sh
 npm install --save-dev querylab-mcp
@@ -52,6 +54,10 @@ The command exits with code 1. The key fields in the JSON report identify the fi
 Compare [the broken join](examples/orders/broken.sql) with [the repair](examples/orders/rewrite.sql). The repair keeps the outer join and filters the aggregate, so customers with zero qualifying orders remain in the report.
 
 ## Connect via MCP
+
+Registry clients can use [server.json](server.json) under `io.github.fabianmaurer/querylab-mcp`. Supply the absolute path to the suite created above for `--suite`. The equivalent launch command is `npx -y querylab-mcp@0.1.1 mcp --suite /work/shop/querylab-example/suite.json`.
+
+For clients that support Agent Skills, copy the [querylab-sql-review](skills/querylab-sql-review/SKILL.md) folder from `node_modules/querylab-mcp/skills/` into the client's skills directory. The skill guides agents through a review using MCP or the CLI.
 
 Copy the generated `querylab-example/mcp.json` into your client's MCP configuration and adjust the absolute paths. For a project in `/work/shop`, the entry looks like this.
 

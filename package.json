@@ -1,8 +1,21 @@
 {
   "name": "querylab-mcp",
-  "description": "Check PostgreSQL query rewrites against project fixtures and find counterexamples with a local MCP server, CLI and TypeScript API.",
-  "keywords": ["postgresql", "mcp", "sql", "regression-testing", "query-optimization"],
-  "version": "0.1.0",
+  "mcpName": "io.github.fabianmaurer/querylab-mcp",
+  "description": "PostgreSQL MCP server for coding agents. Test SQL rewrites against local fixtures, find counterexamples and catch query regressions before merging.",
+  "keywords": [
+    "postgresql",
+    "postgres",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "sql",
+    "sql-testing",
+    "regression-testing",
+    "query-optimization",
+    "query-equivalence",
+    "ai-agents"
+  ],
+  "version": "0.1.1",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -25,6 +38,8 @@
   "files": [
     "LICENSE",
     "CHANGELOG.md",
+    "server.json",
+    "skills/querylab-sql-review/SKILL.md",
     "BENCHMARKS.md",
     "dist",
     "fixtures",

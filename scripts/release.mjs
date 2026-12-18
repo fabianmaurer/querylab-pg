@@ -15,6 +15,13 @@ const channel = version.includes("-") ? "next" : "latest";
 const [action, folder] = process.argv.slice(2);
 assert.equal(guard, true, "Keep the checkout private");
 assert.equal(name, "querylab-mcp");
+const server = json("server.json");
+assert.equal(server.name, "io.github.fabianmaurer/querylab-mcp");
+assert.equal(server.name, json("package.json").mcpName);
+assert.equal(server.version, version);
+assert.equal(server.packages[0].identifier, name);
+assert.equal(server.packages[0].version, version);
+assert.equal(server.repository.url, "https://github.com/" + repo);
 assert.equal(repository.url, "git+https://github.com/" + repo + ".git");
 assert.match(
   version,
