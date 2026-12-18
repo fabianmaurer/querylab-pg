@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.fabianmaurer/querylab-mcp",
+  "title": "QueryLab for PostgreSQL",
+  "description": "Test PostgreSQL query rewrites for correctness and find counterexamples on local fixtures.",
+  "repository": {
+    "url": "https://github.com/fabianmaurer/querylab-pg",
+    "source": "github"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "querylab-mcp",
+      "version": "0.1.1",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "valueHint": "command", "value": "mcp" },
+        {
+          "type": "named",
+          "name": "--suite",
+          "description": "Absolute path to the project's QueryLab suite.json. Run querylab init for a starter suite. Requires Docker.",
+          "format": "filepath",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}

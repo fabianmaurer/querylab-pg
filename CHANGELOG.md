@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Discover the PostgreSQL rewrite checker through a portable MCP server manifest with a required project suite path.
+- Use the bundled QueryLab SQL review skill to inspect a baseline, reproduce a counterexample and verify a repair.
+- See when to choose fixture checks or taxi benchmarks in MCP tool descriptions. The CLI and existing configurations are unchanged.
+
 ## 0.1.0
 
 - Check a proposed SQL rewrite against a project fixture on disposable PostgreSQL 17. Find counterexamples by omitting one input row at a time.

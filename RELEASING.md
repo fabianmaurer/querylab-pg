@@ -4,6 +4,8 @@ Only release with the maintainer's explicit approval. Pushes, merges and tags ru
 
 ## Prepare
 
+Keep both version fields in `server.json` and the README launch example aligned with the npm version. Run `mcp-publisher validate` before merging. The package's `mcpName` must match the registry name.
+
 1. On `develop`, use `npm version <version> --no-git-tag-version` for a new version. For the initial 0.1.0, keep the existing version. Update the first heading in [CHANGELOG.md](CHANGELOG.md) to `## <version>` with release bullets. Stable versions use `latest`. Suffixes like `-rc.1`, `-alpha.1` and `-beta.1` use `next` and a GitHub prerelease.
 2. Run `npm ci`, pull the image in [CONTRIBUTING.md](CONTRIBUTING.md) and run `npm run release:dry-run`. This checks metadata, lint, offline workflows, npm audit, archive contents and installed behavior with Docker. Local archives in `release-output/` are for rehearsal only.
 3. Review the release PR from `develop` into `master` and require green end-to-end checks. Keep master at this commit through finalization. Ensure the workflow is on GitHub's default branch. Configure GitHub environments **npm** and **github-release** to allow deployments only from master, with reviewer approval where available.
@@ -35,6 +37,8 @@ After the first release configure [npm trusted publishing](https://docs.npmjs.co
 Run **stage** on master with the same version and the original **dry-run** ID in **build_run**. The workflow verifies the source run, commit and archive, then uses OIDC to submit the package for review.
 
 ## Approve and finalize
+
+After GitHub release creation the registry job publishes `server.json` using GitHub OIDC. Verify the version at [the registry API](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.fabianmaurer%2Fquerylab-mcp/versions/latest). If only registration fails, retry the failed job after checking the registry. Never stage the same npm version again.
 
 1. Review the [staged package](https://docs.npmjs.com/staged-publishing/) on npm. Check the version, distribution tag and archive against the approved build. Reject unexpected changes. Approve with the maintainer's second factor.
 2. Run **finalize** on master with the same version and original **dry-run** ID. It checks the public npm version, channel, integrity and downloaded bytes before creating the GitHub tag and release from the changelog. Confirm the GitHub tag points at the tested commit and the release links to npm.

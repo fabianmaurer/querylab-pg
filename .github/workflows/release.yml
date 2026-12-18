@@ -96,3 +96,25 @@ jobs:
       - run: node scripts/release.mjs finalize verified
         env:
           GH_TOKEN: ${{ github.token }}
+  registry:
+    needs: finalize
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Publish the released manifest to the official MCP Registry
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/modelcontextprotocol/registry/releases/download/v1.8.37/mcp-publisher_linux_amd64.tar.gz -o publisher.tgz
+          echo 'b02fb3df0a3ae35a1ebcf66cf64f367890360ac7a143c8a2a597f541586be4e4  publisher.tgz' | sha256sum -c -
+          tar -xzf publisher.tgz mcp-publisher
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/mcp-publisher" validate
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish

@@ -35,11 +35,15 @@ test("project fixture from installed CLI through MCP and CI, including a hidden 
   expect(spawnSync(process.execPath, [cli, "init"], { cwd }).status).toBe(1);
   expect(readFileSync(suite, "utf8")).toBe(original);
   const client = new Client({ name: "suite-test", version: "1" });
+  const manifest = JSON.parse(
+    readFileSync(resolve(cli, "../../server.json"), "utf8"),
+  );
+  const [command, input] = manifest.packages[0].packageArguments;
   try {
     await client.connect(
       new StdioClientTransport({
         command: process.execPath,
-        args: [cli, "mcp", "--suite", suite],
+        args: [cli, command.value, input.name, suite],
         cwd,
       }),
     );

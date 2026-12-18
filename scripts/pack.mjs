@@ -29,6 +29,8 @@ if (release) {
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
+    "server.json",
+    "skills/querylab-sql-review",
     "BENCHMARKS.md",
     "examples",
     "fixtures",
@@ -53,6 +55,8 @@ for (const required of [
   "README.md",
   "LICENSE",
   "CHANGELOG.md",
+  "server.json",
+  "skills/querylab-sql-review/SKILL.md",
   "BENCHMARKS.md",
   "dist/index.js",
   "dist/index.d.ts",
@@ -67,7 +71,7 @@ for (const required of [
 for (const item of tar.files) {
   assert.match(
     item.path,
-    /^(dist\/\w+\.(js|d\.ts)$|examples\/.+\.(json|sql)$|eval\/.+\.(md|example\.json)$|fixtures\/.+\.(json|sql|md|py)$|README\.md$|BENCHMARKS\.md$|CHANGELOG\.md$|LICENSE$|package\.json$)/,
+    /^(dist\/\w+\.(js|d\.ts)$|examples\/.+\.(json|sql)$|eval\/.+\.(md|example\.json)$|fixtures\/.+\.(json|sql|md|py)$|README\.md$|BENCHMARKS\.md$|CHANGELOG\.md$|LICENSE$|package\.json$|server\.json$|skills\/querylab-sql-review\/SKILL\.md$)/,
   );
   assert.doesNotMatch(
     item.path,
@@ -105,6 +109,10 @@ const packed = join(root, "node_modules/querylab-mcp/dist/cli.js");
 const installed = (file) =>
   readFileSync(join(root, "node_modules/querylab-mcp", file), "utf8");
 assert.equal(JSON.parse(installed("package.json")).license, "MIT");
+assert.equal(
+  JSON.parse(installed("package.json")).mcpName,
+  JSON.parse(installed("server.json")).name,
+);
 assert.equal(
   JSON.parse(installed("package.json")).private,
   release ? undefined : true,
