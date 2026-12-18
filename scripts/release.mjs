@@ -110,7 +110,7 @@ if (action === "stage") {
   const bytes = await fetch(tarball, { signal: AbortSignal.timeout(30000) });
   assert(bytes.ok);
   assert.equal(
-    digest(await bytes.arrayBuffer()),
+    digest(Buffer.from(await bytes.arrayBuffer())),
     integrity,
     "Published bytes differ",
   );
