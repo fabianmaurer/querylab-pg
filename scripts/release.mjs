@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const read = (file) => readFileSync(file, "utf8");
 const json = (file) => JSON.parse(read(file));
@@ -51,11 +51,12 @@ if (process.env.RELEASE_VERSION !== undefined)
   );
 console.log(name, version, channel);
 if (action === "check") process.exit(0);
-assert(["verify", "stage", "finalize"].includes(action) && folder);
+assert(["verify", "preview", "stage", "finalize"].includes(action) && folder);
 const commit = execFileSync("git", ["rev-parse", "HEAD"], {
   encoding: "utf8",
 }).trim();
-const file = join(folder, name + "-" + version + ".tgz");
+// npm parses a relative owner/file.tgz as a GitHub shorthand.
+const file = resolve(folder, name + "-" + version + ".tgz");
 const digest = (bytes) =>
   "sha512-" + createHash("sha512").update(bytes).digest("base64");
 const integrity = digest(readFileSync(file));
@@ -66,12 +67,32 @@ assert.deepEqual(
 );
 console.log("Verified", file, commit, integrity);
 if (action === "verify") process.exit(0);
+const registry = "https://registry.npmjs.org/";
+function stage(preview) {
+  execFileSync(
+    "npm",
+    [
+      "stage",
+      "publish",
+      file,
+      ...(preview ? ["--dry-run", "--offline"] : []),
+      "--ignore-scripts",
+      "--access=public",
+      "--tag=" + channel,
+      "--registry=" + registry,
+    ],
+    { stdio: "inherit" },
+  );
+}
+if (action === "preview") {
+  stage(true);
+  process.exit(0);
+}
 assert.equal(process.env.GITHUB_REPOSITORY, repo);
 assert.equal(process.env.GITHUB_REF, "refs/heads/master");
 assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
 assert.equal(process.env.GITHUB_SHA, commit);
 assert.equal(process.env.RELEASE_VERSION, version);
-const registry = "https://registry.npmjs.org/";
 async function lookup(url, optional = false) {
   const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
   if (optional && res.status === 404) return;
@@ -85,19 +106,7 @@ if (action === "stage") {
     await lookup(registry + name, true),
     "First release requires manual npm bootstrap.",
   );
-  execFileSync(
-    "npm",
-    [
-      "stage",
-      "publish",
-      file,
-      "--ignore-scripts",
-      "--access=public",
-      "--tag=" + channel,
-      "--registry=" + registry,
-    ],
-    { stdio: "inherit" },
-  );
+  stage(false);
 } else {
   assert.equal(
     published?.dist?.integrity,

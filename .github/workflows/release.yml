@@ -50,7 +50,7 @@ jobs:
           node scripts/release.mjs verify "$dir"
           echo "folder=$dir" >> "$GITHUB_OUTPUT"
           npm install -g npm@11.15.0 --ignore-scripts
-          npm stage publish ./release-output/verified-*/*.tgz --dry-run --offline --ignore-scripts --access public --tag "$(node -p "process.env.RELEASE_VERSION.includes('-') ? 'next' : 'latest'")"
+          node scripts/release.mjs preview "$dir"
           cat release-output/verified-*/release.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
