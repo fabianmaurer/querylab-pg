@@ -35,7 +35,7 @@ export async function serveSuite(suite: Suite) {
     "inspect_suite",
     {
       description:
-        "Start here before optimizing a PostgreSQL SELECT. Read the suite's baseline SQL, schema and parameter cases. Confirm the baseline matches the task. For large suites pass nextOffset as offset and concatenate jsonFragment values.",
+        "Confirm the baseline and check constraints, cases, ordering and mutationHint. In auto mode, declare nullable on fixture columns from the schema to generate edge cases. For large suites pass nextOffset as offset and concatenate jsonFragment values.",
       inputSchema: z.strictObject({
         offset: z.number().int().min(0).optional(),
       }),
@@ -55,7 +55,7 @@ export async function serveSuite(suite: Suite) {
     "check_rewrite",
     {
       description:
-        "Test a PostgreSQL rewrite for result regressions before accepting it. Pass one SELECT using the app tables and parameter numbers from inspect_suite. Returns the first counterexample or the number of matching fixture checks. A pass covers only tested inputs and says nothing about speed.",
+        "Compare one SELECT to the suite baseline. Preserve app-qualified tables and parameter numbers. Read valid even on tool success. Inspect case, mutation or omitted row and difference on failure. Check mutationHint and coverage.truncated before relying on a pass. No timing data.",
       inputSchema: rewriteSchema,
     },
     async ({ sql }, extra) => {

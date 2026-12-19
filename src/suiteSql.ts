@@ -2,6 +2,8 @@ import { parse } from "libpg-query";
 import { check } from "./core.js";
 import type { Suite } from "./suite.js";
 
+export type Boundary = { table: string; column: string; parameter: number };
+
 // Accept a small SELECT grammar. Every expression-bearing field is visited.
 export async function inspectSelect(sql: string, suite: Suite) {
   function allow(value: unknown, detail: string): asserts value {
@@ -43,6 +45,8 @@ export async function inspectSelect(sql: string, suite: Suite) {
   const outputs = new Set<string>();
   const params = new Set<number>();
   const joins: any[] = [];
+  const sources: { alias: string; table: Suite["tables"][number] }[] = [];
+  const boundaries: Boundary[] = [];
   let relations = 0,
     product = 1;
   function from(n: any) {
@@ -65,11 +69,28 @@ export async function inspectSelect(sql: string, suite: Suite) {
     );
     const table = suite.tables.find((x) => x.name === t.relname);
     allow(table, "unknown fixture table");
+    sources.push({ alias: t.alias?.aliasname ?? t.relname, table });
     product *= Math.max(1, table.rows.length);
     allow(++relations <= 3 && product <= 100000, "join size");
     for (const col of table.columns) fields.add(col.name);
   }
   from(select.fromClause[0]);
+  // Only direct column-to-parameter comparisons identify a reliable cutoff.
+  // Resolve to a declared column, never interpolate identifiers from the AST.
+  function boundary(left: any, right: any) {
+    const fields = left?.ColumnRef?.fields;
+    const parameter = (right?.TypeCast?.arg ?? right)?.ParamRef?.number;
+    if (!fields || !parameter) return;
+    const column = fields.at(-1)?.String?.sval;
+    const qualifier = fields.at(-2)?.String?.sval;
+    const matches = sources.filter(
+      (s) =>
+        (!qualifier || s.alias === qualifier) &&
+        s.table.columns.some((c) => c.name === column),
+    );
+    if (matches.length === 1)
+      boundaries.push({ table: matches[0].table.name, column, parameter });
+  }
   function expression(n: any, sort = false): void {
     allow(n && Object.keys(n).length === 1, "unsupported expression");
     if (n.ColumnRef) {
@@ -117,6 +138,10 @@ export async function inspectSelect(sql: string, suite: Suite) {
           ),
         "operator",
       );
+      if (["=", "<>", "<", ">", "<=", ">="].includes(a.name[0].String.sval)) {
+        boundary(a.lexpr, a.rexpr);
+        boundary(a.rexpr, a.lexpr);
+      }
       if (a.lexpr) expression(a.lexpr);
       expression(a.rexpr);
     } else if (n.BoolExpr || n.CoalesceExpr) {
@@ -171,4 +196,5 @@ export async function inspectSelect(sql: string, suite: Suite) {
       [...params].every((p) => p >= 1 && p <= params.size),
     "use the same contiguous parameters as the fixture",
   );
+  return boundaries;
 }

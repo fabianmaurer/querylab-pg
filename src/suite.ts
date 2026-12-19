@@ -4,6 +4,7 @@ import { cap, check, hash, id } from "./core.js";
 import { create, clone, stop, using } from "./postgres.js";
 import { locked } from "./jobs.js";
 import { inspectSelect } from "./suiteSql.js";
+import { installFixture, mutationPolicy, type FixturePlan } from "./fixture.js";
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/);
 const sql = z.string().trim().min(1).max(8192);
@@ -22,6 +23,10 @@ const table = z.strictObject({
     .array(
       z.strictObject({
         name,
+        nullable: z.boolean().optional(),
+        primaryKey: z.boolean().optional(),
+        unique: z.boolean().optional(),
+        references: z.strictObject({ table: name, column: name }).optional(),
         type: z.enum([
           "integer",
           "bigint",
@@ -49,6 +54,7 @@ export const suiteSchema = z
       .min(1)
       .max(32),
     removeOne: z.boolean().default(false),
+    mutations: z.boolean().optional(),
     showValues: z.boolean().default(false),
   })
   .superRefine((s, ctx) => {
@@ -69,7 +75,53 @@ export const suiteSchema = z
         code: "custom",
         message: "Use unique names and matching row and parameter widths.",
       });
-    if (s.removeOne && (rows + 1) * s.cases.length > 128)
+    for (const [ti, t] of s.tables.entries()) {
+      if (t.columns.filter((c) => c.primaryKey).length > 1)
+        ctx.addIssue({
+          code: "custom",
+          path: ["tables", ti],
+          message: "Only one single-column primary key is supported.",
+        });
+      for (const [ci, col] of t.columns.entries()) {
+        const path = ["tables", ti, "columns", ci];
+        if (col.primaryKey && col.nullable)
+          ctx.addIssue({
+            code: "custom",
+            path,
+            message: "Primary keys cannot be nullable.",
+          });
+        if (
+          (col.primaryKey || col.nullable === false) &&
+          t.rows.some((row) => row[ci] === null)
+        )
+          ctx.addIssue({
+            code: "custom",
+            path,
+            message: "NULL in a required column.",
+          });
+        const ref = col.references;
+        if (!ref) continue;
+        const parent = s.tables
+          .find((t) => t.name === ref.table)
+          ?.columns.find((c) => c.name === ref.column);
+        if (
+          !parent ||
+          !(parent.primaryKey || parent.unique) ||
+          col.type !== parent.type
+        )
+          ctx.addIssue({
+            code: "custom",
+            path,
+            message:
+              "Reference a matching primary or unique column of the same type.",
+          });
+      }
+    }
+    if (
+      s.removeOne &&
+      !mutationPolicy(s).mutations &&
+      (rows + 1) * s.cases.length > 128
+    )
       ctx.addIssue({
         code: "custom",
         message: "Limit removeOne to 128 case and fixture combinations.",
@@ -88,10 +140,14 @@ export function suiteError(err: unknown) {
       "INVALID_SPEC " +
       err.issues
         .slice(0, 3)
-        .map((i) => i.path.join(".") + " " + i.code)
+        .map(
+          (i) =>
+            i.path.join(".") + " " + (i.code === "custom" ? i.message : i.code),
+        )
         .join(", ")
     );
   const message = err instanceof Error ? err.message : "";
+  if (message.startsWith("INVALID_FIXTURE ")) return message.slice(0, 200);
   if (
     /^(UNSUPPORTED_SQL |QUERY_ERROR |BUDGET |Run docker pull |Requires Linux containers|Local Docker required|Docker |TIMEOUT$|CANCELLED$|LAB_BUSY$|CLEANUP_PENDING$)/.test(
       message,
@@ -104,11 +160,15 @@ export function suiteError(err: unknown) {
   return "REVIEW_FAILED Check fixture types, local Docker and querylab doctor.";
 }
 
-export async function prepareSuite(input: unknown) {
+async function prepare(input: unknown) {
   const suite = suiteSchema.parse(input);
   check(Buffer.byteLength(JSON.stringify(suite)) <= 1048576, "BUDGET fixture");
-  await inspectSelect(suite.baseline, suite);
-  return suite;
+  const boundaries = await inspectSelect(suite.baseline, suite);
+  return { suite, boundaries };
+}
+
+export async function prepareSuite(input: unknown) {
+  return (await prepare(input)).suite;
 }
 
 export function describeSuite(s: Suite) {
@@ -116,6 +176,7 @@ export function describeSuite(s: Suite) {
     baseline: s.baseline,
     order: s.order,
     removeOne: s.removeOne,
+    ...mutationPolicy(s),
     showValues: s.showValues,
     tables: s.tables.map((t) => ({
       name: "app." + t.name,
@@ -125,53 +186,6 @@ export function describeSuite(s: Suite) {
     cases: s.cases.map((c) => c.name),
     parameterCount: s.cases[0].values.length,
   };
-}
-
-// The reader sees only views. The hidden row number identifies one omitted
-// row even when several rows are identical. Probes never mutate the fixture.
-async function install(c: pg.Client, s: Suite) {
-  await c.query(
-    "CREATE SCHEMA source; CREATE SCHEMA app; GRANT USAGE ON SCHEMA app TO reader",
-  );
-  let offset = 0;
-  for (const t of s.tables) {
-    const cols = t.columns.map((x) => '"' + x.name + '"');
-    const table = '"' + t.name + '"';
-    await c.query(
-      "CREATE TABLE source." +
-        table +
-        " (_ql integer, " +
-        cols.map((v, i) => v + " " + t.columns[i].type).join(", ") +
-        ")",
-    );
-    for (let i = 0; i < t.rows.length; i += 100) {
-      const values: unknown[] = [];
-      const tuples = t.rows
-        .slice(i, i + 100)
-        .map(
-          (row) =>
-            "(" +
-            [++offset, ...row].map((v) => "$" + values.push(v)).join(",") +
-            ")",
-        );
-      await c.query(
-        "INSERT INTO source." + table + " VALUES " + tuples.join(","),
-        values,
-      );
-    }
-    await c.query("VACUUM (ANALYZE) source." + table);
-    await c.query(
-      "CREATE VIEW app." +
-        table +
-        " AS SELECT " +
-        cols.join(",") +
-        " FROM source." +
-        table +
-        " WHERE _ql <> current_setting('querylab.omit')::integer; GRANT SELECT ON app." +
-        table +
-        " TO reader",
-    );
-  }
 }
 
 async function results(
@@ -254,7 +268,7 @@ export async function checkRewrite(
   candidate: string,
   signal?: AbortSignal,
 ) {
-  const suite = await prepareSuite(input);
+  const { suite, boundaries } = await prepare(input);
   const text = sql.parse(candidate);
   await inspectSelect(text, suite);
   const start = Date.now(),
@@ -265,9 +279,10 @@ export async function checkRewrite(
   };
   guard();
   return locked(lab, async () => {
-    const l = await create(lab, "review", false, "background", (c) =>
-      install(c, suite),
-    );
+    let plan!: FixturePlan;
+    const l = await create(lab, "review", false, "background", async (c) => {
+      plan = await installFixture(c, suite, boundaries, guard);
+    });
     try {
       return await clone(l, () =>
         using(
@@ -275,29 +290,22 @@ export async function checkRewrite(
           "trial",
           async (c) => {
             await c.query("BEGIN READ ONLY; SET LOCAL search_path=pg_catalog");
-            const probes = [
-              null,
-              ...(suite.removeOne
-                ? suite.tables.flatMap((t) =>
-                    t.rows.map((_, i) => ({
-                      table: "app." + t.name,
-                      row: i + 1,
-                    })),
-                  )
-                : []),
-            ];
+            const { probes, coverage } = plan;
             let checked = 0;
             const report = {
               suiteHash: hash(suite),
               rewriteHash: hash(text),
               order: suite.order,
               planned: probes.length * suite.cases.length,
+              ...mutationPolicy(suite),
+              ...(coverage && { coverage }),
             };
-            for (const [index, omitted] of probes.entries()) {
+            for (const [index, probe] of probes.entries()) {
               guard();
-              await c.query("SELECT set_config('querylab.omit',$1,true)", [
-                String(index),
-              ]);
+              await c.query(
+                "SELECT set_config('querylab.omit',$1,true), set_config('querylab.probe',$2,true)",
+                [String(probe.id), String(index)],
+              );
               for (const test of suite.cases) {
                 const run = async (statement: string, side: string) => {
                   try {
@@ -334,7 +342,8 @@ export async function checkRewrite(
                     valid: false as const,
                     checked,
                     case: test.name,
-                    omitted,
+                    omitted: probe.omitted,
+                    ...(probe.mutation && { mutation: probe.mutation }),
                     difference: diff,
                   };
               }

@@ -58,6 +58,9 @@ test("project fixture from installed CLI through MCP and CI, including a hidden 
     });
     expect(meta.structuredContent).toMatchObject({
       cases: ["january", "quarter"],
+      mutations: false,
+      mutationMode: "auto",
+      mutationHint: expect.any(String),
       removeOne: true,
     });
     expect(JSON.stringify(meta)).not.toContain("2025-01-03");
@@ -171,6 +174,144 @@ test("project fixture from installed CLI through MCP and CI, including a hidden 
   });
   expect(run("cleanup")).toEqual([]);
 }, 240000);
+test("paid-only invoice review and constraint-aware counterexamples through MCP and CLI", async () => {
+  const billing = resolve(cli, "../../examples/billing");
+  const input = join(billing, "suite.json");
+  const seed = JSON.parse(readFileSync(input, "utf8"));
+  expect(seed).not.toHaveProperty("mutations");
+  expect(seed.tables[1].rows.every((r: unknown[]) => r[3] !== null)).toBe(true);
+  const client = new Client({ name: "billing-review", version: "1" });
+  const review = async (file: string) => {
+    const sql = readFileSync(join(billing, file + ".sql"), "utf8");
+    const result = await client.callTool({
+      name: "check_rewrite",
+      arguments: { sql },
+    });
+    expect(result.isError).toBeFalsy();
+    return result.structuredContent!;
+  };
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [cli, "mcp", "--suite", input],
+        cwd,
+      }),
+    );
+    const meta = await client.callTool({
+      name: "inspect_suite",
+      arguments: {},
+    });
+    expect(meta.structuredContent).toMatchObject({
+      mutations: true,
+      mutationMode: "auto",
+      removeOne: true,
+    });
+    expect(JSON.stringify(meta)).not.toContain("2025-01-03");
+    const bad = await review("proposed");
+    expect(bad).toMatchObject({
+      valid: false,
+      checked: 6,
+      case: "all",
+      omitted: null,
+      mutation: {
+        kind: "null",
+        table: "app.invoices",
+        column: "paid_on",
+        row: 1,
+      },
+      difference: { column: "invoices", expected: "1", actual: "0" },
+    });
+    const fixed = await review("fixed");
+    expect(fixed).toMatchObject({
+      valid: true,
+      checked: 128,
+      planned: 128,
+      suiteHash: bad.suiteHash,
+      coverage: {
+        plannedVariants: { omit: 5, null: 4 },
+        constraintSkips: 3,
+        truncated: true,
+      },
+    });
+  } finally {
+    await client.close();
+  }
+  const suite = join(cwd, "billing.json"),
+    file = join(cwd, "candidate.sql");
+  const check = (data: unknown, sql: string, status: number) => {
+    writeFileSync(suite, JSON.stringify(data));
+    writeFileSync(file, sql);
+    const p = spawnSync(
+      process.execPath,
+      [cli, "check", "--suite", suite, "--file", file],
+      { cwd, encoding: "utf8" },
+    );
+    expect(p.status, p.stderr).toBe(status);
+    return JSON.parse(status === 2 ? p.stderr : p.stdout);
+  };
+  const proposal = readFileSync(join(billing, "proposed.sql"), "utf8");
+  expect(check({ ...seed, mutations: false }, proposal, 0)).toMatchObject({
+    valid: true,
+    mutationMode: "off",
+    checked: 24,
+    coverage: { constraintSkips: 3, truncated: false },
+  });
+  const sparse = JSON.parse(JSON.stringify(seed));
+  for (const table of sparse.tables)
+    table.columns = table.columns.map(
+      ({ name, type }: { name: string; type: string }) => ({ name, type }),
+    );
+  expect(check(sparse, proposal, 0)).toMatchObject({
+    valid: true,
+    checked: 36,
+    mutations: false,
+    mutationHint: expect.any(String),
+  });
+  sparse.tables[1].columns[3].nullable = true;
+  expect(check(sparse, proposal, 1)).toMatchObject({
+    valid: false,
+    mutationMode: "auto",
+    mutation: { kind: "null", column: "paid_on" },
+    coverage: { plannedVariants: { boundary: 0, null: 4 } },
+  });
+  seed.tables[1].rows[0][1] = 99;
+  expect(check(seed, proposal, 2).error).toContain("23503");
+  const stock = {
+    baseline: "SELECT units FROM app.stock WHERE units >= $1::integer",
+    order: "multiset",
+    mutations: true,
+    tables: [
+      {
+        name: "stock",
+        columns: [
+          { name: "sku", type: "text", unique: true, nullable: false },
+          { name: "units", type: "integer", nullable: false },
+        ],
+        rows: [
+          ["first", 11],
+          ["second", 12],
+        ],
+      },
+    ],
+    cases: [{ name: "threshold", values: [10] }],
+  };
+  const edge = check(stock, stock.baseline.replace(">=", ">"), 1);
+  expect(edge).toMatchObject({
+    mutation: { kind: "boundary", column: "units", offset: 0, parameter: 1 },
+    difference: { expectedRows: 2, actualRows: 1 },
+  });
+  expect(edge.difference).not.toHaveProperty("expected");
+  expect(
+    check(stock, stock.baseline.replace("SELECT", "SELECT DISTINCT"), 1),
+  ).toMatchObject({
+    mutation: { kind: "duplicate", column: "units" },
+    difference: { expectedRows: 2, actualRows: 1 },
+  });
+  stock.tables[0].rows[1][0] = "first";
+  expect(check(stock, stock.baseline, 2).error).toContain("23505");
+}, 240000);
+
 test("disposable tiny demo", () => {
   let r = run("demo", "--fixture", "tiny");
   expect(r.arms[0].count).toBe(50);

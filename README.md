@@ -1,17 +1,21 @@
-# QueryLab · PostgreSQL MCP server for SQL regression testing
+# QueryLab — Catch SQL regressions before you merge
 
-**Will this optimized SQL query return the same rows?** QueryLab lets coding agents compare a PostgreSQL SELECT rewrite with a fixed baseline on synthetic fixtures. It runs both queries in disposable PostgreSQL 17 and reports the first counterexample. No production database credentials are needed.
+Test whether a PostgreSQL rewrite changes query results. QueryLab runs both queries against the same synthetic fixtures in a disposable PostgreSQL 17 database. It can omit one row at a time to find counterexamples the original sample misses.
 
-For a **SQL rewrite review**, connect the [stdio MCP server](#connect-via-mcp) to a project suite. Call `inspect_suite` to verify the baseline, then `check_rewrite` with the candidate SQL. A pass establishes agreement on tested inputs only. For **index performance** and write overhead on the bundled taxi workload, use the [benchmark guide](BENCHMARKS.md).
+Use QueryLab as a CLI, TypeScript library or local MCP server. No production credentials are needed.
 
-Consider a report that counts each customer's orders. Replacing a `LEFT JOIN` with an `INNER JOIN` passes the sample when every customer has an order. QueryLab can remove one row at a time. Take away the only qualifying order for a customer and the rewritten report silently loses that customer.
+In the [orders example](#quick-start), replacing a `LEFT JOIN` with an `INNER JOIN` passes both date checks. Then QueryLab omits order `101`. The original query still lists customer `1` with zero orders. **The rewrite drops that customer.** QueryLab reports the failing case and the omitted row so you can reproduce the bug.
 
-| Goal | Start here |
+## When to use QueryLab
+
+| What the agent needs to know | Where to start |
 |---|---|
-| Check SQL from your project | [Run the example](#quick-start) |
-| Let a coding agent verify a rewrite | [Connect via MCP](#connect-via-mcp) |
-| Add a regression check to CI | [CLI and TypeScript](#cli-and-typescript) |
-| Measure index speed, storage and write overhead on the taxi workload | [Benchmark guide](BENCHMARKS.md) |
+| Why is this query slow? Which indexes might help? | Inspect plans and index options with a database MCP such as [Postgres MCP Pro](https://github.com/crystaldba/postgres-mcp). |
+| Does the proposed rewrite change results? | [Connect QueryLab](#connect-via-mcp). Use `inspect_suite` to confirm the baseline, then pass the rewritten SELECT to `check_rewrite`. |
+| Could a missing row expose a join or aggregate bug? | Enable `removeOne` in the [project suite](#bring-your-own-query) and rerun the comparison. |
+| How can we catch this regression in the next pull request? | Commit the suite and candidate SQL. Run the same check in CI with the [CLI or TypeScript API](#cli-and-typescript). |
+
+A passing suite establishes agreement on the tested inputs. It cannot prove SQL equivalence or a speedup. QueryLab's separate [index and write benchmarks](BENCHMARKS.md) use the bundled taxi workload.
 
 ## Quick start
 
@@ -55,7 +59,7 @@ Compare [the broken join](examples/orders/broken.sql) with [the repair](examples
 
 ## Connect via MCP
 
-Registry clients can use [server.json](server.json) under `io.github.fabianmaurer/querylab-mcp`. Supply the absolute path to the suite created above for `--suite`. The equivalent launch command is `npx -y querylab-mcp@0.1.1 mcp --suite /work/shop/querylab-example/suite.json`.
+Registry clients can use [server.json](server.json) under `io.github.fabianmaurer/querylab-mcp`. Supply the absolute path to the suite created above for `--suite`. The equivalent launch command is `npx -y querylab-mcp@0.1.2 mcp --suite /work/shop/querylab-example/suite.json`.
 
 For clients that support Agent Skills, copy the [querylab-sql-review](skills/querylab-sql-review/SKILL.md) folder from `node_modules/querylab-mcp/skills/` into the client's skills directory. The skill guides agents through a review using MCP or the CLI.
 
@@ -78,7 +82,7 @@ Copy the generated `querylab-example/mcp.json` into your client's MCP configurat
 
 Use a private, writable working directory. On Windows, paths such as `C:/work/shop` work in JSON. Restart the server after changing the suite. Try this prompt in a coding agent that has access to the project files.
 
-> Inspect the QueryLab suite. Check querylab-example/broken.sql, explain which customer disappears and repair the query. Verify the repair and report how many comparisons passed.
+> Check `querylab-example/broken.sql` against the QueryLab baseline. If the results differ, use the fixture and the reported omission to explain which customer disappears. Repair the SQL and rerun the same suite. Report how many comparisons passed.
 
 | Tool | Input | Result |
 |---|---|---|
@@ -92,13 +96,34 @@ The operator selects one suite at startup. The tools accept no file paths, datab
 Edit [suite.json](examples/orders/suite.json). Define the tables and rows, a parameterized baseline SELECT, and named cases with values in parameter order. Use `values: []` for a query without parameters.
 
 - Choose `ordered` for exact row order and give both queries a deterministic ORDER BY with tie-breakers. Choose `multiset` to ignore ordering and preserve duplicate counts. Both compare column names, PostgreSQL type IDs, nulls and exact text values. Formatting differences such as numeric scale can matter.
-- Set `removeOne` to true to try every single-row omission after the original cases. Row numbers start at 1 within each table. These probes are synthetic. They may break application constraints such as foreign keys. Disable them when those states are impossible.
+- Set `removeOne` to true to try single-row omissions after the original cases. Row numbers start at 1 within each table. Declare references to prevent orphan rows. See [fixture mutations](#fixture-mutations) for other edge cases.
 - Use synthetic data only. The agent sees the baseline SQL, schema and case names. Fixture rows and bound parameters are omitted from inspection. `showValues: true` includes a preview of the first differing cell. Even without previews, repeated checks can reveal information through result differences.
 - Use lowercase identifiers starting with a letter, up to 48 characters including digits and underscores. Supported types are integer, bigint, numeric, text, boolean, date, timestamp, timestamptz and uuid. Use strings for exact decimals, large integers and timestamps. Supply explicit dates and time zones. PostgreSQL runs in UTC.
 - Use one SELECT with explicit columns from `app.table_name`. The subset includes inner and left joins with ON, WHERE, DISTINCT, grouping, HAVING, ORDER BY, LIMIT, simple comparisons, arithmetic, NULL tests, COALESCE, count, sum, min, max, avg, lower, upper, length and abs. Use contiguous parameters starting at `$1`. No general SQL execution, CTEs, subqueries, window functions, SELECT * or arbitrary functions.
 - Keep fixtures small. Limits include 1 MiB JSON, eight tables, 32 columns and 1,000 rows per table, three joined relations with a maximum product of 100,000 rows, 32 cases, 16 parameters, 128 total comparisons, 8,192 SQL characters and 10,000 result rows per query. The default result byte limit is 1 MiB.
 
 A match establishes agreement on the tested inputs only. Give the fixture meaningful boundaries, duplicates, empty results and nulls. Performance measurements are available separately for the [taxi workload](BENCHMARKS.md).
+
+## Fixture mutations
+
+The [billing suite](examples/billing/suite.json) contains only paid invoices. Replacing `count(i.id)` with `count(i.paid_on)` appears safe even if you drop rows. Declaring `{"name":"paid_on","type":"date","nullable":true}` lets QueryLab automatically make an invoice unpaid and expose the undercount. Run the example from a built source checkout.
+
+~~~sh
+node dist/cli.js check --suite examples/billing/suite.json --file examples/billing/proposed.sql
+node dist/cli.js check --suite examples/billing/suite.json --file examples/billing/fixed.sql
+~~~
+
+Declare constraints on individual columns. Use `primaryKey: true` for one column per table, `unique: true` for a unique column, and `nullable: false` for required values. A reference such as `"references": {"table":"teams","column":"id"}` must target a primary or unique column with the same type. PostgreSQL rejects invalid seed data and skips edits that violate declared constraints, including removals of referenced parents. Composite keys, checks and business rules must be considered separately.
+
+By default, QueryLab edits only columns with an explicit `nullable` declaration. Fixtures with just names and types keep their original checks. Set `"mutations": false` on the suite to disable column edits, or `"mutations": true` to also try boundaries and duplicates on unannotated columns. `removeOne` is independent. Inspect `mutationMode`, `mutations` and any `mutationHint` in the report to see which settings applied.
+
+QueryLab alternates the following independent edits and any requested omissions. Each variant starts from the original rows.
+
+- Replace one value with NULL only on a column marked `nullable: true`. Omitting the flag still allows existing NULLs.
+- For direct comparisons between a baseline column and a parameter, try the cutoff and one step on either side. The step is 1 for integer, bigint and numeric, one day for date, and one microsecond for timestamps.
+- Copy a different non-null value from the same column to create a duplicate. Primary and unique columns are excluded from this operation.
+
+The first mismatch includes the case and any `mutation` or `omitted` row. For a boundary mutation, `sourceCase`, `parameter` (one-based) and `offset` identify the edit. The planner limits work to 256 edit attempts and 128 total comparisons, including unmodified cases. `coverage.plannedVariants` counts generated variants by kind, even when execution stops early. `constraintSkips` counts illegal edits and `unchanged` counts redundant ones. If `coverage.truncated` is true, the planner stopped before exhausting the variants. Narrow the suite to focus on a particular risk.
 
 ## CLI and TypeScript
 
