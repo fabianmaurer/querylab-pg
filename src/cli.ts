@@ -16,6 +16,8 @@ import { serve, serveSuite } from "./mcp.js";
 import { checkRewrite, prepareSuite, suiteError } from "./suite.js";
 import { call, safe, schemas } from "./api.js";
 import { z } from "zod";
+import { generateSuite, verifyRewrite } from "./generate.js";
+import { schemaFromFile } from "./sources.js";
 async function main() {
   if (process.argv[2] === "--version" || process.argv[2] === "-v") {
     console.log(version);
@@ -25,6 +27,10 @@ async function main() {
     console.log(`QueryLab · local PostgreSQL checks
   querylab doctor
   querylab init
+  querylab mcp
+  querylab verify --schema tables.sql --original old.sql --candidate new.sql [--cases cases.json]
+  querylab generate --schema tables.sql --original old.sql [--cases cases.json]
+  For trusted projects only, add --from prisma or --from drizzle to run the installed ORM exporter.
   querylab check --suite fixture.json --file rewrite.sql
   querylab mcp --suite fixture.json
   querylab demo --fixture tiny
@@ -44,6 +50,10 @@ Use a private working directory. See README for the fixture format and benchmark
       json: { type: "boolean" },
       compact: { type: "boolean" },
       suite: { type: "string" },
+      schema: { type: "string" },
+      from: { type: "string" },
+      original: { type: "string" },
+      cases: { type: "string" },
       "wait-ms": { type: "string" },
       indexed: { type: "boolean" },
     } as any,
@@ -72,6 +82,33 @@ Use a private working directory. See README for the fixture format and benchmark
               : suiteError(error),
         }),
       );
+      return;
+    }
+  }
+  if (op === "verify" || op === "generate") {
+    if (!v.original || !v.schema || (op === "verify" && !v.candidate)) {
+      process.exitCode = 2;
+      console.error(
+        JSON.stringify({
+          error:
+            "Provide --schema and --original SQL files. Verification also requires --candidate.",
+        }),
+      );
+      return;
+    }
+    try {
+      const original = read(v.original);
+      const input = {
+        schema: schemaFromFile(v.schema, v.from),
+        original,
+        candidate: v.candidate ? read(v.candidate) : original,
+        cases: v.cases ? load(v.cases) : undefined,
+      };
+      if (op === "generate") return (await generateSuite(input)).suite;
+      return await verifyRewrite(input);
+    } catch (error) {
+      process.exitCode = 2;
+      console.error(JSON.stringify({ error: suiteError(error) }));
       return;
     }
   }
@@ -171,6 +208,7 @@ Use a private working directory. See README for the fixture format and benchmark
     case "export":
       return call("export_proposal", { experimentId, candidateId });
     case "mcp":
+      if (labId === undefined) return serveSuite();
       return serve(name.parse(labId));
     default:
       if (Object.hasOwn(schemas, op))

@@ -6,9 +6,9 @@ import { locked } from "./jobs.js";
 import { inspectSelect } from "./suiteSql.js";
 import { installFixture, mutationPolicy, type FixturePlan } from "./fixture.js";
 
-const name = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/);
-const sql = z.string().trim().min(1).max(8192);
-const cell = z.union([
+const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,47}$/);
+export const sql = z.string().trim().min(1).max(8192);
+export const cell = z.union([
   z.null(),
   z.boolean(),
   z
@@ -17,7 +17,7 @@ const cell = z.union([
     .refine((v) => !v.includes("\0")),
   z.number().refine((n) => Math.abs(n) <= Number.MAX_SAFE_INTEGER),
 ]);
-const table = z.strictObject({
+export const tableSchema = z.strictObject({
   name,
   columns: z
     .array(
@@ -26,9 +26,16 @@ const table = z.strictObject({
         nullable: z.boolean().optional(),
         primaryKey: z.boolean().optional(),
         unique: z.boolean().optional(),
+        modifiers: z
+          .array(z.number().int().min(0).max(10485760))
+          .min(1)
+          .max(2)
+          .optional(),
         references: z.strictObject({ table: name, column: name }).optional(),
         type: z.enum([
           "integer",
+          "smallint",
+          "varchar",
           "bigint",
           "numeric",
           "text",
@@ -48,7 +55,7 @@ export const suiteSchema = z
   .strictObject({
     baseline: sql,
     order: z.enum(["ordered", "multiset"]),
-    tables: z.array(table).min(1).max(8),
+    tables: z.array(tableSchema).min(1).max(8),
     cases: z
       .array(z.strictObject({ name, values: z.array(cell).max(16) }))
       .min(1)
@@ -84,6 +91,21 @@ export const suiteSchema = z
         });
       for (const [ci, col] of t.columns.entries()) {
         const path = ["tables", ti, "columns", ci];
+        if (col.modifiers) {
+          const [p, d] = col.modifiers;
+          if (
+            !(col.type === "numeric"
+              ? p > 0 && p <= 1000 && (d === undefined || d <= p)
+              : col.type === "varchar"
+                ? p > 0 && d === undefined
+                : col.type.startsWith("timestamp") && d === undefined && p <= 6)
+          )
+            ctx.addIssue({
+              code: "custom",
+              path,
+              message: "Unsupported type modifier.",
+            });
+        }
         if (col.primaryKey && col.nullable)
           ctx.addIssue({
             code: "custom",
@@ -147,7 +169,8 @@ export function suiteError(err: unknown) {
         .join(", ")
     );
   const message = err instanceof Error ? err.message : "";
-  if (message.startsWith("INVALID_FIXTURE ")) return message.slice(0, 200);
+  if (/^(INVALID_FIXTURE|UNSUPPORTED_SCHEMA|INVALID_PARAMETERS) /.test(message))
+    return message.slice(0, 200);
   if (
     /^(UNSUPPORTED_SQL |QUERY_ERROR |BUDGET |Run docker pull |Requires Linux containers|Local Docker required|Docker |TIMEOUT$|CANCELLED$|LAB_BUSY$|CLEANUP_PENDING$)/.test(
       message,
@@ -268,6 +291,61 @@ export async function checkRewrite(
   candidate: string,
   signal?: AbortSignal,
 ) {
+  return runReview(input, candidate, signal, false);
+}
+
+// Only the one-call verifier exposes generated data. Never include a fixed
+// suite's rows in MCP responses, even when it enables difference previews.
+async function witness(
+  c: pg.Client,
+  suite: Suite,
+  test: Suite["cases"][number],
+  a: Result,
+  b: Result,
+  position: number,
+) {
+  const preview = (result: Result) => {
+    const row = result.rows[position - 1];
+    if (!row) return null;
+    return {
+      columns: result.fields.map((f) => f[0]),
+      values: JSON.parse(row).map(
+        (v: string | null) => v?.slice(0, 128) ?? null,
+      ),
+    };
+  };
+  const tables = [];
+  let size = 0;
+  for (const t of suite.tables) {
+    const { rows } = await c.query({
+      text: 'SELECT * FROM app."' + t.name + '"',
+      rowMode: "array",
+      types: { getTypeParser: () => (v: string) => v },
+    });
+    size += Buffer.byteLength(JSON.stringify(rows));
+    if (size > 16384)
+      return {
+        truncated: true,
+        originalResult: preview(a),
+        candidateResult: preview(b),
+      };
+    tables.push({ name: t.name, columns: t.columns.map((x) => x.name), rows });
+  }
+  return {
+    truncated: false,
+    tables,
+    parameters: test.values,
+    originalResult: preview(a),
+    candidateResult: preview(b),
+  };
+}
+
+export async function runReview(
+  input: z.input<typeof suiteSchema>,
+  candidate: string,
+  signal: AbortSignal | undefined,
+  generated: boolean,
+) {
   const { suite, boundaries } = await prepare(input);
   const text = sql.parse(candidate);
   await inspectSelect(text, suite);
@@ -292,6 +370,7 @@ export async function checkRewrite(
             await c.query("BEGIN READ ONLY; SET LOCAL search_path=pg_catalog");
             const { probes, coverage } = plan;
             let checked = 0;
+            let nonemptyChecks = 0;
             const report = {
               suiteHash: hash(suite),
               rewriteHash: hash(text),
@@ -330,11 +409,10 @@ export async function checkRewrite(
                     throw err;
                   }
                 };
-                const diff = difference(
-                  await run(suite.baseline, "baseline"),
-                  await run(text, "rewrite"),
-                  suite.showValues,
-                );
+                const original = await run(suite.baseline, "baseline");
+                const proposed = await run(text, "rewrite");
+                if (original.rows.length) nonemptyChecks++;
+                const diff = difference(original, proposed, suite.showValues);
                 checked++;
                 if (diff)
                   return {
@@ -345,11 +423,26 @@ export async function checkRewrite(
                     omitted: probe.omitted,
                     ...(probe.mutation && { mutation: probe.mutation }),
                     difference: diff,
+                    ...(generated && {
+                      counterexample: await witness(
+                        c,
+                        suite,
+                        test,
+                        original,
+                        proposed,
+                        "position" in diff ? diff.position! : 1,
+                      ),
+                    }),
                   };
               }
             }
             guard();
-            return { ...report, valid: true as const, checked };
+            return {
+              ...report,
+              valid: true as const,
+              checked,
+              ...(generated && { nonemptyChecks }),
+            };
           },
           "reader",
         ),
