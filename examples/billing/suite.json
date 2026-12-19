@@ -1,0 +1,72 @@
+{
+  "baseline": "SELECT t.id, count(i.id) AS invoices FROM app.teams t LEFT JOIN app.invoices i ON i.team_id=t.id AND i.issued_on >= $1::date GROUP BY t.id ORDER BY t.id",
+  "order": "ordered",
+  "showValues": true,
+  "removeOne": true,
+  "tables": [
+    {
+      "name": "teams",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true
+        }
+      ],
+      "rows": [[1], [2], [3], [4]]
+    },
+    {
+      "name": "invoices",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true
+        },
+        {
+          "name": "team_id",
+          "type": "integer",
+          "nullable": false,
+          "references": {
+            "table": "teams",
+            "column": "id"
+          }
+        },
+        {
+          "name": "issued_on",
+          "type": "date",
+          "nullable": false
+        },
+        {
+          "name": "paid_on",
+          "type": "date",
+          "nullable": true
+        }
+      ],
+      "rows": [
+        [1, 2, "2024-12-31", "2025-01-02"],
+        [2, 3, "2025-01-01", "2025-01-01"],
+        [3, 4, "2025-01-02", "2025-01-03"],
+        [4, 4, "2025-01-03", "2025-01-03"]
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "boundary",
+      "values": ["2025-01-01"]
+    },
+    {
+      "name": "all",
+      "values": ["2024-12-31"]
+    },
+    {
+      "name": "last",
+      "values": ["2025-01-03"]
+    },
+    {
+      "name": "none",
+      "values": ["2025-01-04"]
+    }
+  ]
+}

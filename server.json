@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.fabianmaurer/querylab-mcp",
   "title": "QueryLab for PostgreSQL",
-  "description": "Test PostgreSQL query rewrites for correctness and find counterexamples on local fixtures.",
+  "description": "Test PostgreSQL rewrites for regressions with generated NULLs, duplicates and boundary values.",
   "repository": {
     "url": "https://github.com/fabianmaurer/querylab-pg",
     "source": "github"
   },
-  "version": "0.1.1",
+  "version": "0.1.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "querylab-mcp",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "transport": { "type": "stdio" },
       "packageArguments": [
         { "type": "positional", "valueHint": "command", "value": "mcp" },

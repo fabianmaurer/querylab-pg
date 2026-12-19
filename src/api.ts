@@ -103,14 +103,15 @@ export const schemas = {
 export type Operation = keyof typeof schemas;
 export const descriptions: Record<Operation, string> = {
   validate_candidate:
-    "Check a taxi workload SQL rewrite before benchmarking. Compare ordered, typed results on edge and public cases without timing or write trials. For project fixtures use check_rewrite in suite mode.",
-  inspect_lab: "Inspect the fixture, catalog and operator limits",
+    "Check a rewrite of a bundled taxi query against ordered, typed results on edge and public cases before benchmarking. For a project's own SELECT, use check_rewrite in suite mode. No timing or write trials.",
+  inspect_lab:
+    "Inspect the taxi benchmark fixture, catalog and operator limits before choosing an experiment.",
   inspect_workload:
     "Inspect SQL and cases. Supply experiment and candidate IDs for first-pair diagnostics",
   create_experiment:
     "Freeze a mixed workload and budget. Choose a workloadProfile from inspect_lab writeFloors or supply custom limits.",
   submit_candidate:
-    "Benchmark a taxi index or rewrite against the baseline on disposable clones after create_experiment. Use validate_candidate first for SQL correctness alone.",
+    "Measure read performance, storage and write overhead for a taxi index or rewrite on disposable clones after create_experiment. For a quick taxi SQL correctness check, use validate_candidate.",
   get_job:
     "Wait for a job with waitMs and compact=true. A wait timeout returns current progress. Only cancel_job stops work.",
   cancel_job: "Request cancellation and poll until cleanup finishes",

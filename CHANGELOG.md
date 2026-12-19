@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Catch SQL regressions that the sample data misses. QueryLab can generate NULLs, repeated values and values at or near query cutoffs.
+- Declare column nullability to enable automatic edits. Existing fixtures with only names and types keep their previous checks. Set `mutations` to `false` to opt out.
+- Declare single-column primary keys, unique constraints and foreign keys to reject invalid seed data and skip changes that would violate those constraints.
+- See which edit exposed a mismatch and whether the comparison budget limited coverage. The new billing example catches an invoice undercount even when every sample invoice is paid.
+
 ## 0.1.1
 
 - Discover the PostgreSQL rewrite checker through a portable MCP server manifest with a required project suite path.
