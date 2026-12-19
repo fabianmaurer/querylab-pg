@@ -21,6 +21,137 @@ const run = (...args: string[]) =>
   );
 const example = (n: string) =>
   JSON.parse(readFileSync("examples/" + n + ".json", "utf8"));
+test("one-call MCP verification across projects, generated fixtures and CLI replay", async () => {
+  const root = resolve(cli, "../..");
+  const args = JSON.parse(readFileSync(join(root, "server.json"), "utf8"))
+    .packages[0].packageArguments;
+  expect(args).toEqual([
+    { type: "positional", valueHint: "command", value: "mcp" },
+  ]);
+  const billing = join(root, "examples/billing");
+  const read = (key: string) =>
+    readFileSync(join(billing, key + ".sql"), "utf8").trim();
+  const input = {
+    schema: read("schema"),
+    original: read("original"),
+    candidate: read("proposed"),
+  };
+  const client = new Client({ name: "no-config", version: "1" });
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [cli, args[0].value],
+        cwd,
+      }),
+    );
+    const tools = await client.listTools();
+    expect(tools.tools.map((t) => t.name)).toEqual(["verify_rewrite"]);
+    const verify = (request: typeof input) =>
+      client.callTool(
+        { name: "verify_rewrite", arguments: request },
+        undefined,
+        { timeout: 120000 },
+      );
+    for (const invalid of [
+      { ...input, schema: input.schema + " DROP TABLE app.teams;" },
+      { ...input, schema: "CREATE TABLE app.teams(id integer CHECK (id > 0))" },
+      { ...input, candidate: "DELETE FROM app.invoices" },
+      { ...input, candidate: "SELECT pg_sleep(2) FROM app.invoices" },
+      { ...input, candidate: "SELECT relname FROM pg_catalog.pg_class" },
+    ]) {
+      expect((await verify(invalid)).isError).toBe(true);
+    }
+    const broken = await verify(input);
+    expect(broken.structuredContent).toMatchObject({
+      valid: false,
+      equivalentOnTestedInputs: false,
+      difference: { column: "invoices", expected: "1", actual: "0" },
+      counterexample: { truncated: false, parameters: ["2025-01-01"] },
+    });
+    const witness = broken.structuredContent!.counterexample as any;
+    expect(
+      witness.tables
+        .find((t: any) => t.name === "invoices")
+        .rows.some((r: unknown[]) => r[3] === null),
+    ).toBe(true);
+    expect(witness.originalResult.values[0]).toBe(
+      witness.candidateResult.values[0],
+    );
+    const repair = await verify({ ...input, candidate: read("fixed") });
+    expect(repair.structuredContent).toMatchObject({
+      valid: true,
+      suiteHash: broken.structuredContent!.suiteHash,
+    });
+    expect(repair.structuredContent!.checked).toBeGreaterThan(1);
+    const another = await verify({
+      schema: "CREATE TABLE invoices(id integer PRIMARY KEY, paid_on date)",
+      original: "SELECT count(id) FROM invoices",
+      candidate: "SELECT count(paid_on) FROM invoices",
+    });
+    expect(another.structuredContent).toMatchObject({
+      valid: false,
+      generated: { cases: 1, tables: [{ name: "invoices" }] },
+      counterexample: { parameters: [] },
+    });
+  } finally {
+    await client.close();
+  }
+  const files = (name: string) => join(billing, name + ".sql");
+  const generated = run(
+    "generate",
+    "--schema",
+    files("schema"),
+    "--original",
+    files("original"),
+  );
+  expect(generated.tables[1].columns[1].references).toEqual({
+    table: "teams",
+    column: "id",
+  });
+  const args2 = [
+    "verify",
+    "--schema",
+    files("schema"),
+    "--original",
+    files("original"),
+    "--candidate",
+    files("proposed"),
+  ];
+  const result = spawnSync(process.execPath, [cli, ...args2], {
+    cwd,
+    encoding: "utf8",
+  });
+  expect(result.status, result.stderr).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({ valid: false, checked: 1 });
+  const ddl = join(cwd, "dump.sql"),
+    original = join(cwd, "before.sql");
+  writeFileSync(
+    ddl,
+    [
+      "\\restrict abc123",
+      "SET statement_timeout = 0;",
+      "SELECT pg_catalog.set_config('search_path', '', false);",
+      'CREATE TABLE public."Item" (id bigint NOT NULL, sku varchar(30) NOT NULL, amount numeric(12,2));',
+      'ALTER TABLE ONLY public."Item" ADD CONSTRAINT item_pk PRIMARY KEY (id);',
+      'CREATE UNIQUE INDEX skus ON public."Item" (sku);',
+      "\\unrestrict abc123",
+    ].join("\n"),
+  );
+  writeFileSync(
+    original,
+    '/* µ */ SELECT id FROM public."Item" WHERE amount > $1 ORDER BY id LIMIT 4',
+  );
+  const items = run("generate", "--schema", ddl, "--original", original);
+  expect(items.baseline).toContain('FROM app."Item"');
+  expect(items.tables[0].columns).toMatchObject([
+    { primaryKey: true },
+    { unique: true },
+    { type: "numeric", modifiers: [12, 2] },
+  ]);
+  expect(run("cleanup")).toEqual([]);
+}, 240000);
+
 test("project fixture from installed CLI through MCP and CI, including a hidden join regression", async () => {
   const dir = join(cwd, run("init").directory);
   const suite = join(dir, "suite.json");
@@ -38,12 +169,12 @@ test("project fixture from installed CLI through MCP and CI, including a hidden 
   const manifest = JSON.parse(
     readFileSync(resolve(cli, "../../server.json"), "utf8"),
   );
-  const [command, input] = manifest.packages[0].packageArguments;
+  const [command] = manifest.packages[0].packageArguments;
   try {
     await client.connect(
       new StdioClientTransport({
         command: process.execPath,
-        args: [cli, command.value, input.name, suite],
+        args: [cli, command.value, "--suite", suite],
         cwd,
       }),
     );

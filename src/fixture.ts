@@ -63,6 +63,7 @@ async function load(c: pg.Client, suite: Suite) {
         quote(col.name) +
         " " +
         col.type +
+        (col.modifiers ? "(" + col.modifiers.join(",") + ")" : "") +
         (col.primaryKey ? " PRIMARY KEY" : col.unique ? " UNIQUE" : "") +
         (col.nullable === false ? " NOT NULL" : ""),
     );
@@ -141,6 +142,7 @@ function* edits(
         if (
           ![
             "integer",
+            "smallint",
             "bigint",
             "numeric",
             "date",
@@ -215,7 +217,7 @@ async function attempt(c: pg.Client, change: Change) {
       expr +=
         (mutation.offset < 0 ? " - " : " + ") +
         (column.type.startsWith("timestamp")
-          ? "interval '1 microsecond'"
+          ? `interval '${10 ** (6 - (column.modifiers?.[0] ?? 6))} microseconds'`
           : "1");
   }
   const result = await c.query(

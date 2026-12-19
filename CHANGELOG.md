@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Start `querylab mcp` without a suite. Call `verify_rewrite` with PostgreSQL schema SQL and two SELECTs to compare results in disposable PostgreSQL. Existing suite and lab modes remain available.
+- Generate synthetic rows from table definitions and query filters. Inspect the first counterexample, including parameter values and differing results. Agreement covers only the inputs tested.
+- Run `querylab verify` from SQL files or save a reusable suite with `querylab generate`. Import supported schema-only dumps, use Prisma or Drizzle from a trusted local project, or supply TypeORM metadata or a read-only PostgreSQL client through TypeScript.
+
 ## 0.1.2
 
 - Catch SQL regressions that the sample data misses. QueryLab can generate NULLs, repeated values and values at or near query cutoffs.

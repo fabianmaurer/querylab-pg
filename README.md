@@ -11,7 +11,7 @@ In the [orders example](#quick-start), replacing a `LEFT JOIN` with an `INNER JO
 | What the agent needs to know | Where to start |
 |---|---|
 | Why is this query slow? Which indexes might help? | Inspect plans and index options with a database MCP such as [Postgres MCP Pro](https://github.com/crystaldba/postgres-mcp). |
-| Does the proposed rewrite change results? | [Connect QueryLab](#connect-via-mcp). Use `inspect_suite` to confirm the baseline, then pass the rewritten SELECT to `check_rewrite`. |
+| Does the proposed rewrite change results? | [Connect QueryLab](#connect-via-mcp) and pass schema SQL and both SELECTs to `verify_rewrite`. For a saved suite use `inspect_suite` and `check_rewrite`. |
 | Could a missing row expose a join or aggregate bug? | Enable `removeOne` in the [project suite](#bring-your-own-query) and rerun the comparison. |
 | How can we catch this regression in the next pull request? | Commit the suite and candidate SQL. Run the same check in CI with the [CLI or TypeScript API](#cli-and-typescript). |
 
@@ -59,7 +59,56 @@ Compare [the broken join](examples/orders/broken.sql) with [the repair](examples
 
 ## Connect via MCP
 
-Registry clients can use [server.json](server.json) under `io.github.fabianmaurer/querylab-mcp`. Supply the absolute path to the suite created above for `--suite`. The equivalent launch command is `npx -y querylab-mcp@0.1.2 mcp --suite /work/shop/querylab-example/suite.json`.
+### Verify a rewrite without a suite
+
+Start Docker and pull the pinned image once as in [Quick start](#quick-start). Run `npx -y querylab-mcp@0.1.3 mcp` in a private, writable folder. Registry clients can use [server.json](server.json). For manual setup, add this entry to your MCP client.
+
+~~~json
+{
+  "mcpServers": {
+    "querylab": {
+      "command": "npx",
+      "args": ["-y", "querylab-mcp@0.1.3", "mcp"]
+    }
+  }
+}
+~~~
+
+Call `verify_rewrite` with inline SQL. The same session can check different projects. It accepts no paths, connection strings or application code.
+
+~~~json
+{
+  "schema": "CREATE TABLE invoices(id integer PRIMARY KEY, paid_on date)",
+  "original": "SELECT count(id) FROM invoices",
+  "candidate": "SELECT count(paid_on) FROM invoices"
+}
+~~~
+
+The generated unpaid invoice makes `equivalentOnTestedInputs` false. Inspect `counterexample` for the synthetic rows, bindings and first differing result. Check `truncated` before using it as a reproducer. A tool error leaves the rewrite unverified.
+
+The original SELECT drives fixture generation so repairs can reuse the same inputs. QueryLab repeats values, leaves some parents unmatched where possible, and samples NULLs, duplicates, negative and zero values and comparison boundaries. It generates up to 16 rows per table. Large limits, complex filters and business rules can need custom data. Check `nonemptyChecks` and `coverage.truncated` even on a match.
+
+Use explicit output columns and deterministic ordering for LIMIT. The default compares multisets unless the original has ORDER BY. Override with `order` set to `ordered` or `multiset`. For parameters, use casts or direct comparisons, or provide synthetic bindings such as `"cases": [{"name":"january","values":["2025-01-01"]}]`. The first case guides generation.
+
+### Import a schema or save the generated suite
+
+Run these examples from the built checkout. The first command finds a billing regression and exits with code 1. The second saves a suite for inspection or CI.
+
+~~~sh
+node dist/cli.js verify --schema examples/billing/schema.sql --original examples/billing/original.sql --candidate examples/billing/proposed.sql
+node dist/cli.js generate --schema examples/billing/schema.sql --original examples/billing/original.sql > billing.json
+node dist/cli.js check --suite billing.json --file examples/billing/fixed.sql
+~~~
+
+Both commands accept `--cases cases.json` containing the array above. Generated suites use the `app` namespace. Use that qualifier for saved-suite comparisons.
+
+- Provide CREATE TABLE statements or plain `pg_dump --schema-only --no-owner --no-acl` output for the relevant tables in a single schema, including referenced tables. QueryLab parses the SQL and constructs fresh tables. It never runs the dump. Defaults and owners are ignored. Single-column primary, unique and foreign keys are supported. Composite keys, CHECK constraints, enums and arrays require a different fixture design.
+- In a trusted project with its compiler installed locally, add `--from prisma --schema prisma/schema.prisma` or `--from drizzle --schema src/schema.ts` in place of the SQL file option. Project configuration and modules can execute code. In our Prisma 7 trial the offline diff required a configured datasource URL.
+- TypeScript callers can pass the SQL returned by `await schemaFromTypeOrm(dataSource.entityMetadatas)` or `await introspectSchema(client, ["teams", "invoices"], "public")` as `schema` to `verifyRewrite` or `generateSuite`. Supply existing metadata or your own read-only PostgreSQL client. Introspection queries catalogs only. Keep credentials and real data out of MCP requests.
+
+### Connect a saved suite
+
+For an existing suite, launch `npx -y querylab-mcp@0.1.3 mcp --suite /work/shop/querylab-example/suite.json`.
 
 For clients that support Agent Skills, copy the [querylab-sql-review](skills/querylab-sql-review/SKILL.md) folder from `node_modules/querylab-mcp/skills/` into the client's skills directory. The skill guides agents through a review using MCP or the CLI.
 
@@ -98,7 +147,7 @@ Edit [suite.json](examples/orders/suite.json). Define the tables and rows, a par
 - Choose `ordered` for exact row order and give both queries a deterministic ORDER BY with tie-breakers. Choose `multiset` to ignore ordering and preserve duplicate counts. Both compare column names, PostgreSQL type IDs, nulls and exact text values. Formatting differences such as numeric scale can matter.
 - Set `removeOne` to true to try single-row omissions after the original cases. Row numbers start at 1 within each table. Declare references to prevent orphan rows. See [fixture mutations](#fixture-mutations) for other edge cases.
 - Use synthetic data only. The agent sees the baseline SQL, schema and case names. Fixture rows and bound parameters are omitted from inspection. `showValues: true` includes a preview of the first differing cell. Even without previews, repeated checks can reveal information through result differences.
-- Use lowercase identifiers starting with a letter, up to 48 characters including digits and underscores. Supported types are integer, bigint, numeric, text, boolean, date, timestamp, timestamptz and uuid. Use strings for exact decimals, large integers and timestamps. Supply explicit dates and time zones. PostgreSQL runs in UTC.
+- Use ASCII identifiers starting with a letter, up to 48 characters including digits and underscores. Quote mixed-case names in SQL. Supported types are smallint, integer, bigint, numeric, text, varchar, boolean, date, timestamp, timestamptz and uuid. Use strings for exact decimals, large integers and timestamps. Supply explicit dates and time zones. PostgreSQL runs in UTC.
 - Use one SELECT with explicit columns from `app.table_name`. The subset includes inner and left joins with ON, WHERE, DISTINCT, grouping, HAVING, ORDER BY, LIMIT, simple comparisons, arithmetic, NULL tests, COALESCE, count, sum, min, max, avg, lower, upper, length and abs. Use contiguous parameters starting at `$1`. No general SQL execution, CTEs, subqueries, window functions, SELECT * or arbitrary functions.
 - Keep fixtures small. Limits include 1 MiB JSON, eight tables, 32 columns and 1,000 rows per table, three joined relations with a maximum product of 100,000 rows, 32 cases, 16 parameters, 128 total comparisons, 8,192 SQL characters and 10,000 result rows per query. The default result byte limit is 1 MiB.
 

@@ -5,6 +5,17 @@ import { compare, directory } from "./report.js";
 import { existsSync, readdirSync } from "node:fs";
 import { workload } from "./workload.js";
 export { doctor } from "./postgres.js";
+export { parseSchema } from "./schema.js";
+export {
+  schemaFromFile,
+  schemaFromTypeOrm,
+  introspectSchema,
+} from "./sources.js";
+export {
+  generateSuite,
+  verifyRewrite,
+  type VerificationInput,
+} from "./generate.js";
 export {
   checkRewrite,
   prepareSuite,

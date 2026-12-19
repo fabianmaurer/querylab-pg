@@ -18,9 +18,13 @@ import {
   type Suite,
 } from "./suite.js";
 import { z } from "zod";
+import { verifySchema, verifyRewrite } from "./generate.js";
 
-export async function serveSuite(suite: Suite) {
-  const server = new McpServer({ name: "querylab-review", version });
+export async function serveSuite(suite?: Suite) {
+  const server = new McpServer({
+    name: suite ? "querylab-review" : "querylab-verify",
+    version,
+  });
   const controller = new AbortController();
   server.server.onclose = () => controller.abort();
   const response = (data: Record<string, unknown>, isError = false) => ({
@@ -29,6 +33,34 @@ export async function serveSuite(suite: Suite) {
     isError,
   });
   let busy = false;
+  if (!suite) {
+    server.registerTool(
+      "verify_rewrite",
+      {
+        description:
+          "Check a PostgreSQL SELECT rewrite before merging. Provide schema DDL, original and candidate inline. Generates synthetic data and runs both in local Docker. Inspect valid, counterexample and coverage. Agreement covers tested inputs only. No real data, credentials, file paths or timing tests.",
+        inputSchema: verifySchema,
+      },
+      async (input, extra) => {
+        if (busy) return response({ error: "LAB_BUSY" }, true);
+        busy = true;
+        try {
+          return response(
+            await verifyRewrite(
+              input,
+              AbortSignal.any([controller.signal, extra.signal]),
+            ),
+          );
+        } catch (error) {
+          return response({ error: suiteError(error) }, true);
+        } finally {
+          busy = false;
+        }
+      },
+    );
+    await server.connect(new StdioServerTransport());
+    return;
+  }
   const metadata = describeSuite(suite);
   const serialized = JSON.stringify(metadata);
   server.registerTool(
