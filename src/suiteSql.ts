@@ -41,7 +41,6 @@ export async function inspectSelect(sql: string, suite: Suite) {
   );
   if (suite.order === "ordered" || select.limitCount || select.limitOffset)
     allow(select.sortClause?.length, "ORDER BY required");
-  const fields = new Set<string>();
   const outputs = new Set<string>();
   const params = new Set<number>();
   const joins: any[] = [];
@@ -49,7 +48,7 @@ export async function inspectSelect(sql: string, suite: Suite) {
   const boundaries: Boundary[] = [];
   let relations = 0,
     product = 1;
-  function from(n: any) {
+  function from(n: any, predicates: any[]) {
     if (n.JoinExpr) {
       const j = n.JoinExpr;
       keys(j, "jointype larg rarg quals");
@@ -57,9 +56,9 @@ export async function inspectSelect(sql: string, suite: Suite) {
         ["JOIN_INNER", "JOIN_LEFT"].includes(j.jointype) && j.quals,
         "use INNER or LEFT JOIN ON",
       );
-      from(j.larg);
-      from(j.rarg);
-      joins.push(j.quals);
+      from(j.larg, predicates);
+      from(j.rarg, predicates);
+      predicates.push(j.quals);
       return;
     }
     const t = n.RangeVar;
@@ -69,12 +68,31 @@ export async function inspectSelect(sql: string, suite: Suite) {
     );
     const table = suite.tables.find((x) => x.name === t.relname);
     allow(table, "unknown fixture table");
-    sources.push({ alias: t.alias?.aliasname ?? t.relname, table });
+    const alias = t.alias?.aliasname ?? t.relname;
+    allow(
+      !sources.some((s) => s.alias === alias),
+      "use distinct table aliases across query scopes",
+    );
+    sources.push({ alias, table });
     product *= Math.max(1, table.rows.length);
     allow(++relations <= 3 && product <= 100000, "join size");
-    for (const col of table.columns) fields.add(col.name);
   }
-  from(select.fromClause[0]);
+  from(select.fromClause[0], joins);
+  const outerCount = sources.length;
+  function resolveColumn(fields: any[]) {
+    const name = fields.at(-1)?.String?.sval;
+    const qualifier = fields.at(-2)?.String?.sval;
+    const matches = sources.filter(
+      (s) =>
+        (!qualifier || s.alias === qualifier) &&
+        s.table.columns.some((c) => c.name === name),
+    );
+    if (!qualifier && sources.length > outerCount) {
+      const local = matches.filter((s) => sources.indexOf(s) >= outerCount);
+      if (local.length) return local;
+    }
+    return matches;
+  }
   // Only direct column-to-parameter comparisons identify a reliable cutoff.
   // Resolve to a declared column, never interpolate identifiers from the AST.
   function boundary(left: any, right: any) {
@@ -82,24 +100,46 @@ export async function inspectSelect(sql: string, suite: Suite) {
     const parameter = (right?.TypeCast?.arg ?? right)?.ParamRef?.number;
     if (!fields || !parameter) return;
     const column = fields.at(-1)?.String?.sval;
-    const qualifier = fields.at(-2)?.String?.sval;
-    const matches = sources.filter(
-      (s) =>
-        (!qualifier || s.alias === qualifier) &&
-        s.table.columns.some((c) => c.name === column),
-    );
+    const matches = resolveColumn(fields);
     if (matches.length === 1)
       boundaries.push({ table: matches[0].table.name, column, parameter });
   }
   function expression(n: any, sort = false): void {
     allow(n && Object.keys(n).length === 1, "unsupported expression");
-    if (n.ColumnRef) {
+    if (n.SubLink) {
+      const link = n.SubLink;
+      allow(
+        sources.length === outerCount && link.subLinkType === "EXISTS_SUBLINK",
+        "only one level of EXISTS is supported",
+      );
+      keys(link, "subLinkType subselect location");
+      const inner = link.subselect?.SelectStmt;
+      allow(
+        inner &&
+          inner.op === "SETOP_NONE" &&
+          inner.fromClause?.length === 1 &&
+          inner.targetList?.length === 1 &&
+          inner.whereClause,
+        "use EXISTS (SELECT 1 FROM ... WHERE ...)",
+      );
+      keys(inner, "op targetList fromClause whereClause limitOption");
+      const target = inner.targetList[0].ResTarget;
+      allow(target?.val?.A_Const?.ival?.ival === 1, "EXISTS must project 1");
+      keys(target, "val location");
+      // Reuse the outer relation/product budget. Only the inner scope expires.
+      const predicates: any[] = [];
+      from(inner.fromClause[0], predicates);
+      for (const predicate of [...predicates, inner.whereClause])
+        expression(predicate);
+      sources.length = outerCount;
+    } else if (n.ColumnRef) {
       const f = n.ColumnRef.fields;
       const col = f.at(-1)?.String?.sval;
       allow(
         f.length <= 3 &&
           f.every((v: any) => v.String) &&
-          (fields.has(col) || (sort && outputs.has(col))),
+          (resolveColumn(f).length === 1 ||
+            (sort && f.length === 1 && outputs.has(col))),
         "name fixture columns explicitly",
       );
     } else if (n.ParamRef) {

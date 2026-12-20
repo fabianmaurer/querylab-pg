@@ -38,7 +38,7 @@ export async function serveSuite(suite?: Suite) {
       "verify_rewrite",
       {
         description:
-          "Check a PostgreSQL SELECT rewrite before merging. Provide schema DDL, original and candidate inline. Generates synthetic data and runs both in local Docker. Inspect valid, counterexample and coverage. Agreement covers tested inputs only. No real data, credentials, file paths or timing tests.",
+          "Check a PostgreSQL SELECT rewrite, including EXISTS (SELECT 1 FROM ... WHERE ...). Provide schema DDL, original and candidate inline. Runs synthetic data in local Docker. Inspect status, counterexample and coverage. Inconclusive means all rows were empty. Retry with matching cases. Agreement covers tested inputs only. No real data, credentials, file paths or timing tests.",
         inputSchema: verifySchema,
       },
       async (input, extra) => {
@@ -87,7 +87,7 @@ export async function serveSuite(suite?: Suite) {
     "check_rewrite",
     {
       description:
-        "Compare one SELECT to the suite baseline. Preserve app-qualified tables and parameter numbers. Read valid even on tool success. Inspect case, mutation or omitted row and difference on failure. Check mutationHint and coverage.truncated before relying on a pass. No timing data.",
+        "Compare one SELECT to the suite baseline. Preserve app-qualified tables and parameter numbers. Read status even on tool success. Inconclusive means every result was empty. Inspect case, mutation or omitted row and difference on failure. Check mutationHint and coverage.truncated before relying on a pass. No timing data.",
       inputSchema: rewriteSchema,
     },
     async ({ sql }, extra) => {

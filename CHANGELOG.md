@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Check rewrites with one level of correlated `EXISTS` or `NOT EXISTS`, including joins inside the subquery. Use `SELECT 1 FROM ... WHERE ...` and distinct aliases across scopes.
+- Generate values around key cutoffs and reuse them in related tables to expose pagination and filtering regressions.
+- **CI and API change:** When every comparison returns zero rows on both sides with matching columns, `verify` and `check` now exit with code 3. The report has `status: "inconclusive"` and `valid: null`. The one-call verifier also returns `equivalentOnTestedInputs: null`. Require `valid === true` for a pass.
+
 ## 0.1.3
 
 - Start `querylab mcp` without a suite. Call `verify_rewrite` with PostgreSQL schema SQL and two SELECTs to compare results in disposable PostgreSQL. Existing suite and lab modes remain available.

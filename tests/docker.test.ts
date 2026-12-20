@@ -59,6 +59,25 @@ test("one-call MCP verification across projects, generated fixtures and CLI repl
       { ...input, candidate: "DELETE FROM app.invoices" },
       { ...input, candidate: "SELECT pg_sleep(2) FROM app.invoices" },
       { ...input, candidate: "SELECT relname FROM pg_catalog.pg_class" },
+      ...[
+        "SELECT pg_sleep(1) FROM app.invoices i WHERE i.team_id=t.id",
+        "SELECT 1 FROM app.invoices i WHERE pg_sleep(1) IS NULL",
+        "SELECT 1 FROM app.invoices i WHERE EXISTS (SELECT 1 FROM app.teams x WHERE x.id=t.id)",
+        "SELECT 1 FROM app.invoices t WHERE t.id=1",
+        "SELECT 1 FROM app.invoices i WHERE i.id=t.id FOR UPDATE",
+        "SELECT 1 FROM app.invoices i JOIN app.teams j ON j.id=i.team_id JOIN app.teams k ON k.id=j.id WHERE i.team_id=t.id",
+      ].map((inner) => ({
+        ...input,
+        candidate:
+          "SELECT t.id FROM app.teams t WHERE EXISTS (" +
+          inner +
+          ") AND t.id > $1 ORDER BY t.id",
+      })),
+      {
+        ...input,
+        candidate:
+          "SELECT t.id FROM app.teams t WHERE (SELECT 1 FROM app.invoices i WHERE i.team_id=t.id)=$1 ORDER BY t.id",
+      },
     ]) {
       expect((await verify(invalid)).isError).toBe(true);
     }
@@ -94,10 +113,72 @@ test("one-call MCP verification across projects, generated fixtures and CLI repl
       generated: { cases: 1, tables: [{ name: "invoices" }] },
       counterexample: { parameters: [] },
     });
+    const cursor = {
+      schema:
+        "CREATE TABLE users(id text PRIMARY KEY); CREATE TABLE attrs(uid text PRIMARY KEY REFERENCES users(id))",
+      original:
+        "SELECT u.id FROM users u WHERE u.id > 'm' AND NOT EXISTS (SELECT 1 FROM attrs a WHERE a.uid=u.id) ORDER BY u.id",
+      candidate: "SELECT u.id FROM users u WHERE u.id > 'm' ORDER BY u.id",
+    };
+    expect((await verify(cursor)).structuredContent).toMatchObject({
+      status: "different",
+      valid: false,
+    });
+    const noRows = "SELECT u.id FROM users u WHERE u.id<>u.id";
+    expect(
+      (await verify({ ...cursor, original: noRows, candidate: noRows }))
+        .structuredContent,
+    ).toMatchObject({
+      status: "inconclusive",
+      valid: null,
+      equivalentOnTestedInputs: null,
+      nonemptyChecks: 0,
+    });
   } finally {
     await client.close();
   }
   const files = (name: string) => join(billing, name + ".sql");
+  const empty = join(cwd, "empty-check.sql");
+  writeFileSync(empty, "SELECT id FROM teams WHERE id<>id");
+  const noEvidence = spawnSync(
+    process.execPath,
+    [
+      cli,
+      "verify",
+      "--schema",
+      files("schema"),
+      "--original",
+      empty,
+      "--candidate",
+      empty,
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  expect(noEvidence.status, noEvidence.stderr).toBe(3);
+  expect(JSON.parse(noEvidence.stdout)).toMatchObject({
+    status: "inconclusive",
+    valid: null,
+  });
+  const savedEmpty = join(cwd, "empty-suite.json");
+  const emptySuite = run(
+    "generate",
+    "--schema",
+    files("schema"),
+    "--original",
+    empty,
+  );
+  writeFileSync(savedEmpty, JSON.stringify(emptySuite));
+  writeFileSync(empty, emptySuite.baseline);
+  const replay = spawnSync(
+    process.execPath,
+    [cli, "check", "--suite", savedEmpty, "--file", empty],
+    { cwd, encoding: "utf8" },
+  );
+  expect(replay.status, replay.stderr).toBe(3);
+  expect(JSON.parse(replay.stdout)).toMatchObject({
+    status: "inconclusive",
+    valid: null,
+  });
   const generated = run(
     "generate",
     "--schema",
@@ -149,6 +230,42 @@ test("one-call MCP verification across projects, generated fixtures and CLI repl
     { unique: true },
     { type: "numeric", modifiers: [12, 2] },
   ]);
+  const bindings = join(cwd, "keys.json");
+  writeFileSync(
+    bindings,
+    JSON.stringify([{ name: "large", values: ["9007199254740993"] }]),
+  );
+  writeFileSync(
+    ddl,
+    "CREATE TABLE owners(id bigint PRIMARY KEY); CREATE TABLE assets(id int PRIMARY KEY, owner bigint NOT NULL REFERENCES owners(id));",
+  );
+  writeFileSync(
+    original,
+    "SELECT o.id FROM owners o WHERE EXISTS (SELECT 1 FROM assets a WHERE a.owner=o.id AND a.owner >= $1)",
+  );
+  const weaker = join(cwd, "after.sql");
+  writeFileSync(weaker, readFileSync(original, "utf8").replace(">=", ">"));
+  const large = spawnSync(
+    process.execPath,
+    [
+      cli,
+      "verify",
+      "--schema",
+      ddl,
+      "--original",
+      original,
+      "--candidate",
+      weaker,
+      "--cases",
+      bindings,
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  expect(large.status, large.stderr).toBe(1);
+  expect(JSON.parse(large.stdout)).toMatchObject({
+    status: "different",
+    difference: { expected: "9007199254740993" },
+  });
   expect(run("cleanup")).toEqual([]);
 }, 240000);
 

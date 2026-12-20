@@ -157,7 +157,7 @@ import { readFileSync } from "node:fs";
 const read = (file:string) => readFileSync("querylab-example/"+file,"utf8");
 const suite = suiteSchema.parse(JSON.parse(read("suite.json")));
 const result = await checkRewrite(suite, read("broken.sql"));
-if (result.valid || result.case !== "january" || result.omitted?.row !== 1) throw Error("missing witness");
+if (result.valid !== false || result.case !== "january" || result.omitted?.row !== 1) throw Error("missing witness");
 `,
 );
 execFileSync(

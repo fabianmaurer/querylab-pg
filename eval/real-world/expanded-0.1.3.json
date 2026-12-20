@@ -1,0 +1,707 @@
+{
+  "version": "0.1.3",
+  "integrity": "sha512-7aX+rXhXPMOlisWvqEtkHq2Bjl6Ff0lJOo7/wZeTWmWUFwviUnDQvl3PUiwkQrVKRx8FYvwgt5KEnKMIkhbKgw==",
+  "build": "npm",
+  "node": "v24.24.0",
+  "image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "casesSha256": "440d44358ffb62f774aaca9bd340574d0b957c54e63a495fcaa54def8d195299",
+  "postgres": "17.12",
+  "results": [
+    {
+      "id": "stream",
+      "oracle": {
+        "fixed": [
+          {
+            "n": 2
+          }
+        ],
+        "faulty": [
+          {
+            "n": 1
+          }
+        ],
+        "control": [
+          {
+            "n": 2
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 1,
+        "planned": 19,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 1,
+          "actualRows": 1,
+          "kind": "value_or_order",
+          "position": 1,
+          "column": "n",
+          "expected": "6",
+          "actual": "4"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 19,
+        "planned": 19,
+        "truncated": false,
+        "nonempty": 19
+      }
+    },
+    {
+      "id": "groups",
+      "oracle": {
+        "fixed": [
+          {
+            "n": 0,
+            "id": 2
+          },
+          {
+            "n": 2,
+            "id": 1
+          }
+        ],
+        "faulty": [
+          {
+            "n": 2,
+            "id": 1
+          }
+        ],
+        "control": [
+          {
+            "n": 0,
+            "id": 2
+          },
+          {
+            "n": 2,
+            "id": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 1,
+        "planned": 14,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 6,
+          "actualRows": 5,
+          "kind": "row_count",
+          "position": 6,
+          "column": "id",
+          "expected": "6"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 14,
+        "planned": 14,
+        "truncated": false,
+        "nonempty": 14
+      }
+    },
+    {
+      "id": "mention",
+      "oracle": {
+        "fixed": [
+          {
+            "msg": 7
+          }
+        ],
+        "faulty": [],
+        "control": [
+          {
+            "msg": 7
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      },
+      "control": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "cursor",
+      "oracle": {
+        "fixed": [
+          {
+            "id": "p"
+          },
+          {
+            "id": "z"
+          }
+        ],
+        "faulty": [
+          {
+            "id": "z"
+          }
+        ],
+        "control": [
+          {
+            "id": "p"
+          },
+          {
+            "id": "z"
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "missed",
+        "checked": 7,
+        "planned": 7,
+        "truncated": false,
+        "nonempty": 0
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 7,
+        "planned": 7,
+        "truncated": false,
+        "nonempty": 0
+      }
+    },
+    {
+      "id": "rooms",
+      "oracle": {
+        "fixed": [
+          {
+            "id": "z"
+          }
+        ],
+        "faulty": [
+          {
+            "id": "a"
+          }
+        ],
+        "control": [
+          {
+            "id": "z"
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 1,
+        "planned": 13,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 3,
+          "actualRows": 3,
+          "kind": "value_or_order",
+          "position": 1,
+          "column": "id",
+          "expected": "c",
+          "actual": "e"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 13,
+        "planned": 13,
+        "truncated": false,
+        "nonempty": 13
+      }
+    },
+    {
+      "id": "checksum",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 1
+          }
+        ],
+        "faulty": [
+          {
+            "id": 2
+          }
+        ],
+        "control": [
+          {
+            "id": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 1,
+        "planned": 19,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 5,
+          "actualRows": 6,
+          "kind": "row_count",
+          "position": 1,
+          "column": "id",
+          "expected": "1",
+          "actual": "4"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 19,
+        "planned": 19,
+        "truncated": false,
+        "nonempty": 19
+      }
+    },
+    {
+      "id": "albums",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 1
+          }
+        ],
+        "faulty": [
+          {
+            "id": 1
+          },
+          {
+            "id": 1
+          }
+        ],
+        "control": [
+          {
+            "id": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      },
+      "control": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "unread",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 1
+          }
+        ],
+        "faulty": [],
+        "control": [
+          {
+            "id": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 2,
+        "planned": 30,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 5,
+          "actualRows": 3,
+          "kind": "row_count",
+          "position": 1,
+          "column": "id",
+          "expected": "1",
+          "actual": "3"
+        },
+        "mutation": {
+          "table": "app.prefs",
+          "row": 1,
+          "column": "level",
+          "kind": "null"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 30,
+        "planned": 30,
+        "truncated": false,
+        "nonempty": 30
+      }
+    },
+    {
+      "id": "voters",
+      "oracle": {
+        "fixed": [
+          {
+            "uid": 2
+          },
+          {
+            "uid": 1
+          }
+        ],
+        "faulty": [
+          {
+            "uid": 2
+          }
+        ],
+        "control": [
+          {
+            "uid": 2
+          },
+          {
+            "uid": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 1,
+        "planned": 13,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 3,
+          "actualRows": 3,
+          "kind": "value_or_order",
+          "position": 2,
+          "column": "uid",
+          "expected": "5",
+          "actual": "4"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 13,
+        "planned": 13,
+        "truncated": false,
+        "nonempty": 13
+      }
+    },
+    {
+      "id": "deleted",
+      "oracle": {
+        "fixed": [],
+        "faulty": [
+          {
+            "id": 1
+          }
+        ],
+        "control": []
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 1,
+        "planned": 36,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 0,
+          "actualRows": 1,
+          "kind": "row_count",
+          "position": 1,
+          "column": "id",
+          "actual": "6"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 36,
+        "planned": 36,
+        "truncated": false,
+        "nonempty": 1
+      }
+    },
+    {
+      "id": "tags",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 1
+          },
+          {
+            "id": 2
+          }
+        ],
+        "faulty": [
+          {
+            "id": 1
+          },
+          {
+            "id": 1
+          }
+        ],
+        "control": [
+          {
+            "id": 1
+          },
+          {
+            "id": 2
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      },
+      "control": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "threads",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 1
+          },
+          {
+            "id": 2
+          }
+        ],
+        "faulty": [
+          {
+            "id": 2
+          },
+          {
+            "id": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "visitors",
+      "oracle": {
+        "fixed": [],
+        "faulty": [
+          {
+            "post": 7
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "ballots",
+      "oracle": {
+        "fixed": [
+          {
+            "pos": 1,
+            "uid": 1
+          },
+          {
+            "pos": 2,
+            "uid": 2
+          }
+        ],
+        "faulty": [
+          {
+            "pos": 2,
+            "uid": 2
+          },
+          {
+            "pos": 1,
+            "uid": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported clause"
+      }
+    },
+    {
+      "id": "reviews",
+      "oracle": {
+        "fixed": [
+          {
+            "n": 1
+          }
+        ],
+        "faulty": [
+          {
+            "n": 2
+          }
+        ],
+        "control": [
+          {
+            "n": 1
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "detected",
+        "checked": 3,
+        "planned": 26,
+        "truncated": false,
+        "difference": {
+          "expectedRows": 1,
+          "actualRows": 1,
+          "kind": "value_or_order",
+          "position": 1,
+          "column": "n",
+          "expected": "1",
+          "actual": "3"
+        },
+        "mutation": {
+          "table": "app.posts",
+          "row": 1,
+          "column": "page",
+          "kind": "duplicate"
+        },
+        "omitted": null
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 26,
+        "planned": 26,
+        "truncated": false,
+        "nonempty": 26
+      }
+    },
+    {
+      "id": "queue",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 2
+          }
+        ],
+        "faulty": [
+          {
+            "id": 1
+          },
+          {
+            "id": 2
+          }
+        ],
+        "control": [
+          {
+            "id": 2
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      },
+      "control": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "hierarchy",
+      "oracle": {
+        "fixed": [
+          {
+            "id": 3
+          }
+        ],
+        "faulty": [
+          {
+            "id": 1
+          },
+          {
+            "id": 3
+          }
+        ],
+        "control": [
+          {
+            "id": 3
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      },
+      "control": {
+        "outcome": "unsupported",
+        "error": "UNSUPPORTED_SQL unsupported expression"
+      }
+    },
+    {
+      "id": "sequence",
+      "oracle": {
+        "fixed": [
+          {
+            "seq": 100001
+          }
+        ],
+        "faulty": [
+          {
+            "seq": 100000
+          },
+          {
+            "seq": 100001
+          }
+        ],
+        "control": [
+          {
+            "seq": 100001
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "missed",
+        "checked": 7,
+        "planned": 7,
+        "truncated": false,
+        "nonempty": 0
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 7,
+        "planned": 7,
+        "truncated": false,
+        "nonempty": 0
+      }
+    },
+    {
+      "id": "reverse",
+      "oracle": {
+        "fixed": [
+          {
+            "code": "AZ-099"
+          }
+        ],
+        "faulty": [
+          {
+            "code": "AZ-100"
+          },
+          {
+            "code": "AZ-099"
+          }
+        ],
+        "control": [
+          {
+            "code": "AZ-099"
+          }
+        ]
+      },
+      "candidate": {
+        "outcome": "missed",
+        "checked": 7,
+        "planned": 7,
+        "truncated": false,
+        "nonempty": 0
+      },
+      "control": {
+        "outcome": "agreed",
+        "checked": 7,
+        "planned": 7,
+        "truncated": false,
+        "nonempty": 0
+      }
+    }
+  ]
+}
