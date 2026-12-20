@@ -1,0 +1,57 @@
+{
+  "before": [
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g"
+  ],
+  "neutral": {
+    "mention": {
+      "different": false,
+      "fixed": 0,
+      "faulty": 0
+    },
+    "albums": {
+      "different": true,
+      "fixed": 2,
+      "faulty": 3
+    },
+    "tags": {
+      "different": true,
+      "fixed": 2,
+      "faulty": 2
+    },
+    "threads": {
+      "different": false,
+      "fixed": 6,
+      "faulty": 6
+    },
+    "visitors": {
+      "different": true,
+      "fixed": 0,
+      "faulty": 1
+    },
+    "ballots": {
+      "different": false,
+      "fixed": 6,
+      "faulty": 6
+    }
+  },
+  "cursor": {
+    "checked": 7,
+    "omitted": {
+      "table": "app.attrs",
+      "row": 6
+    },
+    "difference": {
+      "expectedRows": 1,
+      "actualRows": 0,
+      "kind": "row_count",
+      "position": 1,
+      "column": "id",
+      "expected": "z"
+    }
+  }
+}

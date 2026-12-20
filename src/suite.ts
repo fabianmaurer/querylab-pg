@@ -417,6 +417,7 @@ export async function runReview(
                 if (diff)
                   return {
                     ...report,
+                    status: "different" as const,
                     valid: false as const,
                     checked,
                     case: test.name,
@@ -437,11 +438,22 @@ export async function runReview(
               }
             }
             guard();
+            if (!nonemptyChecks)
+              return {
+                ...report,
+                status: "inconclusive" as const,
+                valid: null,
+                checked,
+                nonemptyChecks,
+                explanation:
+                  "Both queries returned no rows on every input. Add matching rows or adjust the synthetic bindings and retry.",
+              };
             return {
               ...report,
+              status: "matched" as const,
               valid: true as const,
               checked,
-              ...(generated && { nonemptyChecks }),
+              nonemptyChecks,
             };
           },
           "reader",

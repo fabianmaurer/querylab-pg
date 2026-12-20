@@ -224,7 +224,8 @@ try {
   const output = await main();
   if (output !== undefined) {
     console.log(JSON.stringify(output));
-    if (
+    if (output.status === "inconclusive") process.exitCode = 3;
+    else if (
       output.valid === false ||
       output.state === "failed" ||
       output.state === "cancelled"

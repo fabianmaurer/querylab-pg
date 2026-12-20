@@ -61,14 +61,14 @@ Compare [the broken join](examples/orders/broken.sql) with [the repair](examples
 
 ### Verify a rewrite without a suite
 
-Start Docker and pull the pinned image once as in [Quick start](#quick-start). Run `npx -y querylab-mcp@0.1.3 mcp` in a private, writable folder. Registry clients can use [server.json](server.json). For manual setup, add this entry to your MCP client.
+Start Docker and pull the pinned image once as in [Quick start](#quick-start). Run `npx -y querylab-mcp@0.1.4 mcp` in a private, writable folder. Registry clients can use [server.json](server.json). For manual setup, add this entry to your MCP client.
 
 ~~~json
 {
   "mcpServers": {
     "querylab": {
       "command": "npx",
-      "args": ["-y", "querylab-mcp@0.1.3", "mcp"]
+      "args": ["-y", "querylab-mcp@0.1.4", "mcp"]
     }
   }
 }
@@ -85,6 +85,10 @@ Call `verify_rewrite` with inline SQL. The same session can check different proj
 ~~~
 
 The generated unpaid invoice makes `equivalentOnTestedInputs` false. Inspect `counterexample` for the synthetic rows, bindings and first differing result. Check `truncated` before using it as a reproducer. A tool error leaves the rewrite unverified.
+
+Read `status` for both `verify_rewrite` and `check_rewrite`. A `matched` report has `valid: true`, a `different` report has `valid: false`, and an `inconclusive` report has `valid: null`. The one-call tool mirrors this value in `equivalentOnTestedInputs`. If every comparison returned zero rows on both sides with identical columns, add a matching case or fixture and rerun. A scalar count of zero is still a result row.
+
+For direct comparisons against keys, generation samples the cutoff and nearby values for integers, text and dates where possible. References reuse parent keys. Text neighbors are heuristic and depend on length and collation. Matching examples remain important for business-specific identifiers.
 
 The original SELECT drives fixture generation so repairs can reuse the same inputs. QueryLab repeats values, leaves some parents unmatched where possible, and samples NULLs, duplicates, negative and zero values and comparison boundaries. It generates up to 16 rows per table. Large limits, complex filters and business rules can need custom data. Check `nonemptyChecks` and `coverage.truncated` even on a match.
 
@@ -108,7 +112,7 @@ Both commands accept `--cases cases.json` containing the array above. Generated 
 
 ### Connect a saved suite
 
-For an existing suite, launch `npx -y querylab-mcp@0.1.3 mcp --suite /work/shop/querylab-example/suite.json`.
+For an existing suite, launch `npx -y querylab-mcp@0.1.4 mcp --suite /work/shop/querylab-example/suite.json`.
 
 For clients that support Agent Skills, copy the [querylab-sql-review](skills/querylab-sql-review/SKILL.md) folder from `node_modules/querylab-mcp/skills/` into the client's skills directory. The skill guides agents through a review using MCP or the CLI.
 
@@ -148,7 +152,8 @@ Edit [suite.json](examples/orders/suite.json). Define the tables and rows, a par
 - Set `removeOne` to true to try single-row omissions after the original cases. Row numbers start at 1 within each table. Declare references to prevent orphan rows. See [fixture mutations](#fixture-mutations) for other edge cases.
 - Use synthetic data only. The agent sees the baseline SQL, schema and case names. Fixture rows and bound parameters are omitted from inspection. `showValues: true` includes a preview of the first differing cell. Even without previews, repeated checks can reveal information through result differences.
 - Use ASCII identifiers starting with a letter, up to 48 characters including digits and underscores. Quote mixed-case names in SQL. Supported types are smallint, integer, bigint, numeric, text, varchar, boolean, date, timestamp, timestamptz and uuid. Use strings for exact decimals, large integers and timestamps. Supply explicit dates and time zones. PostgreSQL runs in UTC.
-- Use one SELECT with explicit columns from `app.table_name`. The subset includes inner and left joins with ON, WHERE, DISTINCT, grouping, HAVING, ORDER BY, LIMIT, simple comparisons, arithmetic, NULL tests, COALESCE, count, sum, min, max, avg, lower, upper, length and abs. Use contiguous parameters starting at `$1`. No general SQL execution, CTEs, subqueries, window functions, SELECT * or arbitrary functions.
+- Use one SELECT with explicit columns from `app.table_name`. The subset includes inner and left joins with ON, WHERE, DISTINCT, grouping, HAVING, ORDER BY, LIMIT, simple comparisons, arithmetic, NULL tests, COALESCE, count, sum, min, max, avg, lower, upper, length and abs. Use contiguous parameters starting at `$1`. No general SQL execution, CTEs, window functions, SELECT * or arbitrary functions.
+- QueryLab accepts one level of `EXISTS` or `NOT EXISTS`, for example `SELECT t.id FROM app.teams t WHERE EXISTS (SELECT 1 FROM app.invoices i WHERE i.team_id=t.id)`. Use distinct aliases, SELECT 1, a FROM clause and WHERE inside the subquery. The three-relation limit covers all scopes combined. Other subqueries remain unsupported.
 - Keep fixtures small. Limits include 1 MiB JSON, eight tables, 32 columns and 1,000 rows per table, three joined relations with a maximum product of 100,000 rows, 32 cases, 16 parameters, 128 total comparisons, 8,192 SQL characters and 10,000 result rows per query. The default result byte limit is 1 MiB.
 
 A match establishes agreement on the tested inputs only. Give the fixture meaningful boundaries, duplicates, empty results and nulls. Performance measurements are available separately for the [taxi workload](BENCHMARKS.md).
@@ -180,9 +185,10 @@ In CI, install dependencies, pull the pinned image and run the same `querylab ch
 
 | Exit code | Meaning |
 |---|---|
-| 0 | All comparisons matched |
+| 0 | All comparisons matched with at least one nonempty result |
 | 1 | A difference was found |
 | 2 | Invalid input, unsupported SQL or a runtime error. Check stderr. |
+| 3 | Inconclusive. All compared results were empty. Read the JSON on stdout. |
 
 The JavaScript API runs the same check.
 
@@ -192,7 +198,10 @@ import { checkRewrite } from 'querylab-mcp'
 
 const read = file => readFileSync('querylab-example/' + file, 'utf8')
 const result = await checkRewrite(JSON.parse(read('suite.json')), read('rewrite.sql'))
-if (!result.valid) {
+if (result.valid === null) {
+  console.error(result.explanation)
+  process.exitCode = 3
+} else if (result.valid === false) {
   console.error(result.case, result.omitted, result.difference)
   process.exitCode = 1
 }

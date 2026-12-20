@@ -9,6 +9,8 @@ Use QueryLab when you have an original SELECT and a candidate meant to preserve 
 
 ## When verify_rewrite is available
 
+For both review tools, treat `status: "inconclusive"` or `valid: null` as insufficient evidence. Use matching input rows or parameter values and retry. On older servers check for zero nonempty comparisons before claiming a match.
+
 Pass `schema` (inline PostgreSQL CREATE TABLE statements including keys and referenced tables), `original` and `candidate` (the two SELECTs). Use synthetic parameters only. Omit `cases` for inference or supply an array such as `[{"name":"january","values":["2025-01-01"]}]`. Never pass production rows or credentials.
 
 Read `equivalentOnTestedInputs`. On mismatch, use `counterexample` to explain the first difference and check the synthetic rows against business rules. Retry with only the candidate changed and compare suite hashes. Report empty results, truncated coverage and any missing scenarios. A match only covers tested inputs. An error leaves the rewrite unverified.
